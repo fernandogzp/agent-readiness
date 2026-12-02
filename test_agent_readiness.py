@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Tests for agent-readiness. Each one builds a throwaway git repository and runs the real script on it.
+
+    python3 test_agent_readiness.py
+"""
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = str(Path(__file__).resolve().parent / "agent-readiness")
+
+
+def make_repo(files: dict) -> str:
+    d = tempfile.mkdtemp(prefix="agent-readiness-test-")
+    for name, text in files.items():
+        path = Path(d) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.org"]
+    subprocess.run([*git, "init", "-q", "-b", "main"], cwd=d, check=True)
+    subprocess.run([*git, "add", "-A"], cwd=d, check=True)
+    return d
+
+
+def run(*args):
+    r = subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True)
+    return r.returncode, r.stdout + r.stderr
+
+
+def report(path):
+    rc, out = run(path, "--json")
+    assert rc == 0, out
+    return json.loads(out)[0]
+
+
+BARE = {"main.py": "print('hi')\n"}
+
+READY = {
+    "README.md": "# demo\n\nA small package used by the tests.\n\n## Setup\n\n```\nmake install\nmake test\n```\n" + "More words.\n" * 20,
+    "AGENTS.md": "# Agents\n\nBuild with `make build`. Test with `make test`. Lint with `make lint`.\n" + "Detail.\n" * 40,
+    "Makefile": "install:\n\tpip install -e .\nbuild:\n\tpython -m build\ntest:\n\tpytest\nlint:\n\truff check .\n",
+    "pyproject.toml": "[project]\nname = 'demo'\nrequires-python = '>=3.11'\n\n[tool.ruff]\nselect = ['E', 'F']\n\n"
+                      "[tool.ruff.format]\n\n[tool.mypy]\nstrict = true\n\n[tool.pytest.ini_options]\ntestpaths = ['tests']\n",
+    ".python-version": "3.12\n",
+    ".gitignore": ".env\n.env.*\n*.pem\n*.key\n",
+    ".github/workflows/ci.yml": "on: push\njobs:\n  ci:\n    runs-on: ubuntu-latest\n    steps:\n"
+                                "      - run: ruff check . && mypy . && pytest --cov\n",
+    "src/demo/__init__.py": "",
+    "src/demo/core.py": "def add(a: int, b: int) -> int:\n    return a + b\n",
+    **{f"tests/test_{i}.py": f"def test_{i}():\n    assert True\n" for i in range(6)},
+}
+
+
+class AgentReadiness(unittest.TestCase):
+    def repo(self, files):
+        d = make_repo(files)
+        self.addCleanup(shutil.rmtree, d, True)
+        return d
+
+    def test_a_bare_repository_is_level_1(self):
+        rep = report(self.repo(BARE))
+        self.assertEqual(rep["level"], 1)
+        self.assertLess(rep["overall"], 40)
+
+    def test_a_prepared_repository_scores_higher_and_passes_testing(self):
+        bare, ready = report(self.repo(BARE)), report(self.repo(READY))
+        self.assertGreater(ready["overall"], bare["overall"])
+        self.assertGreaterEqual(ready["level"], 2)
+        passed = {c["id"] for c in ready["criteria"] if c["pass"]}
+        for cid in ("lint", "tests_exist", "test_command", "ci_exists", "ci_runs_tests", "agent_doc", "readme_exists"):
+            self.assertIn(cid, passed)
+
+    def test_the_level_needs_the_testing_pillar_too(self):
+        """Good docs and style, but no tests, no test command and no CI: the overall score clears a gate, the level does not."""
+        files = {k: v for k, v in READY.items() if not k.startswith(("tests/", ".github/"))}
+        files["Makefile"] = "install:\n\tpip install -e .\nbuild:\n\tpython -m build\nlint:\n\truff check .\n"
+        files["pyproject.toml"] = files["pyproject.toml"].split("[tool.pytest")[0]
+        files.update({"docs/ARCHITECTURE.md": "# Architecture\n\n" + "One module.\n" * 30,
+                      "CONTRIBUTING.md": "# Contributing\n\nOpen a pull request.\n",
+                      ".env.example": "TOKEN=change-me\n",
+                      ".pre-commit-config.yaml": "repos: []\n",
+                      ".github/dependabot.yml": "version: 2\nupdates: []\n",
+                      ".github/pull_request_template.md": "## Test plan\n"})
+        rep = report(self.repo(files))
+        self.assertEqual(rep["pillars"]["testing"], 0)
+        self.assertGreaterEqual(rep["overall"], 40)
+        self.assertEqual(rep["level"], 1)
+
+    def test_a_criterion_that_does_not_apply_leaves_the_count(self):
+        rep = report(self.repo({"README.md": "# notes\n", "notes.txt": "x\n"}))
+        by_id = {c["id"]: c for c in rep["criteria"]}
+        self.assertFalse(by_id["typecheck"]["applicable"])
+        self.assertLess(rep["applicable"], len(rep["criteria"]))
+
+    def test_a_tracked_env_file_fails_the_secret_check(self):
+        rep = report(self.repo({**BARE, ".env": "TOKEN=x\n"}))
+        by_id = {c["id"]: c for c in rep["criteria"]}
+        self.assertFalse(by_id["no_tracked_secrets"]["pass"])
+
+    def test_every_failed_criterion_comes_with_a_fix(self):
+        rep = report(self.repo(BARE))
+        for c in rep["criteria"]:
+            if c["applicable"] and not c["pass"]:
+                self.assertTrue(c["fix"], c["id"])
+        self.assertLessEqual(len(rep["top_fixes"]), 3)
+
+    def test_it_never_runs_the_repository(self):
+        d = self.repo({**READY,
+                       "setup.py": "open('RAN', 'w').write('setup')\n",
+                       "conftest.py": "open('RAN', 'w').write('conftest')\n",
+                       "Makefile": "test:\n\ttouch RAN\n"})
+        before = sorted(p.name for p in Path(d).iterdir())
+        for flag in ("--json", "--md"):
+            self.assertEqual(run(d, flag)[0], 0)
+        self.assertEqual(run(d)[0], 0)
+        self.assertEqual(sorted(p.name for p in Path(d).iterdir()), before)
+        self.assertFalse((Path(d) / "RAN").exists())
+
+    def test_markdown_table_has_one_row_per_repository(self):
+        a, b = self.repo(BARE), self.repo(READY)
+        rc, out = run(a, b, "--md")
+        self.assertEqual(rc, 0)
+        self.assertEqual(len([line for line in out.splitlines() if line.startswith("| ")]), 3)
+
+    def test_a_directory_that_is_not_a_repository_is_refused(self):
+        d = tempfile.mkdtemp(prefix="agent-readiness-test-")
+        self.addCleanup(shutil.rmtree, d, True)
+        rc, out = run(d)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("not a git repo", out)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

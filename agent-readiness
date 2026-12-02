@@ -1,0 +1,769 @@
+#!/usr/bin/env python3
+"""agent-readiness: static, read-only "agent readiness" scorecard for git repos.
+
+An independent, transparent approximation of the idea behind Factory AI's Agent Readiness
+report. It is NOT Factory's rubric and NOT a measure of code quality: it only counts
+signals (config files, docs, CI) that let a coding agent verify its own work.
+
+Safety: reads tracked file lists (`git ls-files`) and file contents only. It never
+runs a repo's code, tests, linters, package managers or build tools, and writes nothing.
+
+Usage: agent-readiness <repo> [<repo>...] [--json | --md]
+
+Scoring
+  31 binary criteria in 7 pillars. A criterion can be N/A (e.g. no Python => no
+  mypy check) and then leaves the denominator. Pillar % = passed / applicable.
+  Overall % = passed / applicable over all criteria (equal weight per criterion).
+  Level (1-5): highest L whose overall >= gate AND testing pillar >= gate:
+      L2 40 %   L3 60 %   L4 75 %   L5 90 %      (otherwise L1)
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+MAXREAD = 200_000
+GATES = {2: 40, 3: 60, 4: 75, 5: 90}
+PILLARS = ["style", "build", "testing", "docs", "devenv", "security", "tasks"]
+
+# Rank of a failed criterion's fix for an agent (higher = fix first).
+IMPACT = {
+    "tests_exist": 100, "test_command": 95, "ci_exists": 92, "ci_runs_tests": 90,
+    "typecheck": 88, "typecheck_strict": 80, "lint": 78, "agent_doc": 76,
+    "readme_setup": 72, "tests_substantial": 70, "build_entry": 66, "ci_style": 64,
+    "formatter": 60, "lockfile": 58, "runtime_pin": 52, "no_tracked_secrets": 74,
+    "env_example": 50, "agent_doc_substance": 48, "arch_doc": 46, "setup_script": 44,
+    "coverage": 42, "hooks": 40, "secret_scanning": 38, "sast_ci": 37,
+    "dep_updates": 36, "gitignore_secrets": 54, "readme_exists": 68,
+    "container_env": 30, "contributing": 20, "pr_template": 18, "issue_template": 16,
+}
+
+CODE_EXT = {
+    "ts": (".ts", ".tsx", ".mts", ".cts"),
+    "js": (".js", ".jsx", ".mjs", ".cjs"),
+    "py": (".py",),
+    "go": (".go",),
+    "rs": (".rs",),
+}
+NOISE = re.compile(r"(^|/)(node_modules|vendor|dist|build|\.next|__pycache__|migrations|"
+                   r"third_party|\.venv|venv|site-packages)(/|$)")
+TESTDIR = re.compile(r"(^|/)(tests?|__tests__|spec|e2e)(/|$)")
+FIXTURE = re.compile(r"(^|/)(tests?|__tests__|fixtures?|testdata|examples?|samples?|docs?)(/|$)")
+
+
+class Repo:
+    def __init__(self, path):
+        self.path = os.path.realpath(path)
+        out = subprocess.run(["git", "-C", self.path, "ls-files", "-z"],
+                             capture_output=True, text=True, errors="replace")
+        if out.returncode != 0:
+            raise SystemExit(f"{path}: not a git repo")
+        self.files = [f for f in out.stdout.split("\0") if f]
+        self.lower = [f.lower() for f in self.files]
+        self.base = {}
+        for f in self.files:
+            self.base.setdefault(os.path.basename(f).lower(), []).append(f)
+        self._cache = {}
+        self.ci_files = self._ci_files()
+        self.ci_text = self._ci_text()
+        self.lang = self._langs()
+
+    # --- file helpers -------------------------------------------------------
+    def read(self, rel, cap=MAXREAD):
+        if rel in self._cache:
+            return self._cache[rel]
+        try:
+            with open(os.path.join(self.path, rel), "rb") as fh:
+                txt = fh.read(cap).decode("utf-8", "replace")
+        except OSError:
+            txt = ""
+        self._cache[rel] = txt
+        return txt
+
+    def named(self, *names, maxdepth=2):
+        """tracked files whose basename is one of names (case-insens), depth-limited."""
+        res = []
+        for n in names:
+            for f in self.base.get(n.lower(), []):
+                if f.count("/") <= maxdepth and not NOISE.search(f):
+                    res.append(f)
+        return res
+
+    def glob_base(self, regex, maxdepth=2):
+        rx = re.compile(regex, re.I)
+        return [f for f in self.files
+                if f.count("/") <= maxdepth and not NOISE.search(f)
+                and rx.search(os.path.basename(f))]
+
+    def root_files(self):
+        return [f for f in self.files if "/" not in f]
+
+    def pkg(self):
+        out = []
+        for f in self.named("package.json", maxdepth=2):
+            try:
+                d = json.loads(self.read(f))
+                if isinstance(d, dict):
+                    out.append((f, d))
+            except ValueError:
+                pass
+        return out
+
+    def pyproject_text(self):
+        return "\n".join(self.read(f) for f in self.named("pyproject.toml", maxdepth=2))
+
+    def cfg_text(self, *names):
+        return "\n".join(self.read(f) for f in self.named(*names, maxdepth=2))
+
+    # --- derived ------------------------------------------------------------
+    def _langs(self):
+        """language present if >= 3 files AND >= 15 % of code files, or a manifest at depth <= 1
+        (outside docs/scripts/tools/examples dirs). Keeps incidental helper scripts from
+        making a repo "polyglot"."""
+        counts = {}
+        for k, exts in CODE_EXT.items():
+            counts[k] = sum(1 for f in self.lower if f.endswith(exts) and not NOISE.search(f))
+        total = sum(counts.values()) or 1
+        lang = {k for k, n in counts.items() if n >= 3 and n / total >= 0.15}
+
+        def man(*names):
+            return [f for f in self.named(*names, maxdepth=1)
+                    if not re.search(r"(^|/)(docs?|scripts?|tools?|examples?|test|tests)/", f.lower())]
+        if man("tsconfig.json"):
+            lang.add("ts")
+        if man("go.mod"):
+            lang.add("go")
+        if man("cargo.toml"):
+            lang.add("rs")
+        if man("pyproject.toml", "setup.py", "requirements.txt", "pipfile") or \
+                [f for f in self.glob_base(r"^requirements.*\.(txt|lock|in)$", maxdepth=1)]:
+            lang.add("py")
+        if man("package.json") and not (lang & {"ts", "js"}):
+            lang.add("js")
+        return lang
+
+    def _ci_files(self):
+        out = [f for f in self.files if re.match(r"\.github/workflows/[^/]+\.ya?ml$", f)]
+        for n in (".gitlab-ci.yml", "jenkinsfile", "azure-pipelines.yml",
+                  "bitbucket-pipelines.yml", ".drone.yml", ".travis.yml"):
+            out += [f for f in self.base.get(n, []) if f.count("/") == 0]
+        out += [f for f in self.files if f.startswith(".circleci/") and f.endswith(("yml", "yaml"))]
+        return out
+
+    def _ci_text(self):
+        t = ""
+        for f in self.ci_files:
+            t += self.read(f, 80_000) + "\n"
+        return t.lower()
+
+    def is_test(self, f):
+        b = os.path.basename(f).lower()
+        if b.endswith(".py"):
+            return b.startswith("test_") or b.endswith("_test.py") or bool(TESTDIR.search(f.lower()))
+        if b.endswith(CODE_EXT["ts"] + CODE_EXT["js"]):
+            return bool(re.search(r"\.(test|spec)\.", b)) or "/__tests__/" in "/" + f.lower()
+        if b.endswith("_test.go"):
+            return True
+        if b.endswith(".rs"):
+            return f.lower().startswith("tests/") or "/tests/" in f.lower()
+        return False
+
+
+# ---------------------------------------------------------------------------
+# criteria: each returns (applicable, passed, evidence)
+# ---------------------------------------------------------------------------
+NA = (False, False, "n/a")
+
+
+def ok(ev=""):
+    return (True, True, ev)
+
+
+def no(ev=""):
+    return (True, False, ev)
+
+
+def c_lint(r):
+    L = r.lang
+    if not L & {"ts", "js", "py", "go", "rs"}:
+        return NA
+    hits = r.glob_base(r"^(\.eslintrc(\..+)?|eslint\.config\.[cm]?[jt]s|biome\.jsonc?|\.ruff\.toml|ruff\.toml|"
+                       r"\.flake8|\.pylintrc|pylintrc|\.golangci\.ya?ml|clippy\.toml|\.oxlintrc\.json|deno\.jsonc?)$")
+    if hits:
+        return ok(hits[0])
+    if re.search(r"^\[tool\.(ruff|pylint|flake8)", r.pyproject_text(), re.M):
+        return ok("pyproject [tool.ruff/pylint]")
+    if re.search(r"^\[(flake8|pylint)", r.cfg_text("setup.cfg", "tox.ini"), re.M):
+        return ok("setup.cfg/tox.ini flake8")
+    for f, p in r.pkg():
+        if "eslintConfig" in p:
+            return ok(f + " eslintConfig")
+    if L == {"rs"}:
+        return ok("cargo clippy is built in")
+    return no()
+
+
+def c_format(r):
+    L = r.lang
+    if not L & {"ts", "js", "py", "go", "rs"}:
+        return NA
+    hits = r.glob_base(r"^(\.prettierrc(\..+)?|prettier\.config\.[cm]?[jt]s|biome\.jsonc?|dprint\.json|"
+                       r"rustfmt\.toml|\.rustfmt\.toml|\.clang-format|\.ruff\.toml|ruff\.toml)$")
+    if hits:
+        return ok(hits[0])
+    if re.search(r"^\[tool\.(black|ruff|yapf|isort)", r.pyproject_text(), re.M):
+        return ok("pyproject formatter")
+    for f, p in r.pkg():
+        if "prettier" in p:
+            return ok(f + " prettier key")
+    if L <= {"go", "rs"}:
+        return ok("gofmt/rustfmt are the language standard")
+    return no()
+
+
+def c_typecheck(r):
+    L = r.lang
+    if not L & {"ts", "js", "py", "go", "rs"}:
+        return NA
+    ev = []
+    if "ts" in L:
+        if r.named("tsconfig.json") or r.glob_base(r"^tsconfig\..*\.json$"):
+            ev.append("tsconfig")
+        else:
+            return no("ts files but no tsconfig.json")
+    if "js" in L and "ts" not in L:
+        if any(re.search(r'"checkJs"\s*:\s*true', r.read(f)) for f in r.named("jsconfig.json", "tsconfig.json")):
+            ev.append("checkJs")
+        else:
+            return no("plain JS without checkJs/tsconfig")
+    if "py" in L:
+        py = r.pyproject_text()
+        if (r.named("mypy.ini", ".mypy.ini", "pyrightconfig.json")
+                or re.search(r"^\[tool\.(mypy|pyright|pyre|ty)", py, re.M)
+                or re.search(r"^\[mypy", r.cfg_text("setup.cfg", "tox.ini"), re.M)):
+            ev.append("py type checker")
+        else:
+            return no("python without mypy/pyright config")
+    if L & {"go", "rs"}:
+        ev.append("compiled/typed language")
+    return ok(", ".join(ev)) if ev else no()
+
+
+def c_typecheck_strict(r):
+    L = r.lang
+    if not L & {"ts", "py"}:
+        return NA
+    ev, bad = [], []
+    if "ts" in L:
+        found = False
+        for f in (r.named("tsconfig.json", "tsconfig.base.json", "tsconfig.app.json")
+                  + r.glob_base(r"^tsconfig\..*\.json$")):
+            t = re.sub(r"/\*.*?\*/|//[^\n]*", "", r.read(f), flags=re.S)
+            if re.search(r'"strict"\s*:\s*true', t) or re.search(r'"extends"\s*:\s*"[^"]*strict', t):
+                found = True
+                ev.append(f + " strict")
+                break
+        if not found:
+            bad.append("tsconfig strict not true")
+    if "py" in L:
+        txt = r.pyproject_text() + "\n" + r.cfg_text("mypy.ini", ".mypy.ini", "setup.cfg", "pyrightconfig.json")
+        if re.search(r"^\s*strict\s*=\s*true|disallow_untyped_defs\s*=\s*true|check_untyped_defs\s*=\s*true|"
+                     r'"typeCheckingMode"\s*:\s*"strict"|typeCheckingMode\s*=\s*"strict"', txt, re.M | re.I):
+            ev.append("py strict")
+        else:
+            bad.append("python type checker not strict")
+    return no("; ".join(bad)) if bad else ok(", ".join(ev))
+
+
+def c_hooks(r):
+    if not r.lang:
+        return NA
+    if (r.named(".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml", ".lefthook.yml")
+            or any(f.startswith((".husky/", ".githooks/")) for f in r.files)):
+        return ok("hook config")
+    for f, p in r.pkg():
+        if any(k in p for k in ("simple-git-hooks", "lint-staged", "husky")):
+            return ok(f + " hooks key")
+    return no()
+
+
+def c_ci_style(r):
+    if not r.lang:
+        return NA
+    if not r.ci_files:
+        return no("no CI")
+    if re.search(r"\b(lint|ruff|eslint|flake8|tsc|mypy|pyright|golangci|biome|prettier|black|typecheck|"
+                 r"type-check|clippy|cargo fmt|gofmt|pre-commit)\b", r.ci_text):
+        return ok("CI runs lint/type step")
+    return no("CI has no lint/type step")
+
+
+def c_lockfile(r):
+    manifests = (r.named("package.json", "pyproject.toml", "requirements.txt", "go.mod", "cargo.toml", "pipfile")
+                 or r.glob_base(r"^requirements.*\.(txt|lock|in)$", maxdepth=1))
+    if not manifests:
+        return NA
+    locks = r.named("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb",
+                    "npm-shrinkwrap.json", "uv.lock", "poetry.lock", "pdm.lock", "pipfile.lock",
+                    "go.sum", "cargo.lock", "requirements.lock", maxdepth=3)
+    if locks:
+        return ok(locks[0])
+    for f in r.glob_base(r"^requirements.*\.(txt|lock|in)$", maxdepth=3):
+        if len(re.findall(r"^[A-Za-z0-9_.\-\[\]]+==", r.read(f), re.M)) >= 3:
+            return ok(f + " pinned (==)")
+    return no("manifest without tracked lockfile")
+
+
+def c_build(r):
+    if not r.lang and not r.named("dockerfile", "makefile"):
+        return NA
+    if r.named("makefile", "justfile", "taskfile.yml", "taskfile.yaml", "dockerfile", "manage.py",
+               "__main__.py", "go.mod", "cargo.toml", "docker-compose.yml", "docker-compose.yaml",
+               "compose.yml", "compose.yaml", "setup.py"):
+        return ok("build/run file")
+    for f, p in r.pkg():
+        if any(k in (p.get("scripts") or {}) for k in ("build", "dev", "start", "serve")):
+            return ok(f + " scripts")
+    if re.search(r"^\[(project|tool\.poetry)\.scripts\]", r.pyproject_text(), re.M):
+        return ok("pyproject scripts")
+    if r.glob_base(r"^Dockerfile.*$"):
+        return ok("Dockerfile")
+    return no()
+
+
+def c_runtime(r):
+    if not r.lang:
+        return NA
+    if r.named(".nvmrc", ".node-version", ".python-version", ".tool-versions", "mise.toml", ".mise.toml",
+               "rust-toolchain", "rust-toolchain.toml", "runtime.txt", ".ruby-version", ".sdkmanrc", "go.mod"):
+        return ok("version file")
+    for f, p in r.pkg():
+        if (p.get("engines") or {}).get("node") or p.get("volta"):
+            return ok(f + " engines")
+    if re.search(r"requires-python\s*=|^python\s*=\s*\"", r.pyproject_text(), re.M):
+        return ok("requires-python")
+    return no()
+
+
+def test_files(r):
+    return [f for f in r.files if r.is_test(f) and not NOISE.search(f)]
+
+
+def src_files(r):
+    exts = tuple(e for k in r.lang & set(CODE_EXT) for e in CODE_EXT[k])
+    if not exts:
+        return []
+    return [f for f in r.files if f.lower().endswith(exts) and not r.is_test(f) and not NOISE.search(f)
+            and not re.search(r"(^|/)(docs?|scripts?|examples?|tools?)/", f.lower())]
+
+
+def c_tests_exist(r):
+    if not r.lang:
+        return NA
+    n = len(test_files(r))
+    return ok(f"{n} test files") if n >= 3 else no(f"{n} test files (need >= 3)")
+
+
+def c_tests_sub(r):
+    if not r.lang:
+        return NA
+    t, s = len(test_files(r)), len(src_files(r))
+    if s == 0:
+        return NA
+    ratio = t / s
+    return (ok(f"{t}/{s} = {ratio:.0%}") if ratio >= 0.05 and t >= 5
+            else no(f"{t} test / {s} source = {ratio:.0%} (need >= 5 % and >= 5 files)"))
+
+
+def c_test_cmd(r):
+    if not r.lang:
+        return NA
+    for f, p in r.pkg():
+        t = (p.get("scripts") or {}).get("test", "")
+        if t and "no test specified" not in t:
+            return ok(f + " scripts.test")
+    if (re.search(r"^\[tool\.(pytest|tox|nox)", r.pyproject_text(), re.M)
+            or r.named("pytest.ini", "tox.ini", "noxfile.py", "conftest.py")
+            or r.glob_base(r"^(vitest|jest|playwright)\.config\.[cm]?[jt]s$")):
+        return ok("test runner config")
+    for f in r.named("makefile", "justfile"):
+        if re.search(r"^(test|tests|check)\s*:", r.read(f), re.M):
+            return ok(f + " test target")
+    if "go" in r.lang and any(x.endswith("_test.go") for x in r.lower):
+        return ok("go test (implied)")
+    if "rs" in r.lang:
+        return ok("cargo test (implied)")
+    return no()
+
+
+def c_ci_exists(r):
+    if not r.lang:
+        return NA
+    return ok(f"{len(r.ci_files)} CI files") if r.ci_files else no("no CI config tracked")
+
+
+def c_ci_tests(r):
+    if not r.lang:
+        return NA
+    if not r.ci_files:
+        return no("no CI")
+    if re.search(r"\b(pytest|vitest|jest|go test|cargo test|npm (run )?test|pnpm( run)? test|yarn test|"
+                 r"bun test|make (test|check)|manage\.py test|tox|nox|unittest|playwright test|mocha)\b", r.ci_text):
+        return ok("CI runs tests")
+    return no("CI does not run tests")
+
+
+def c_coverage(r):
+    if not r.lang:
+        return NA
+    if r.named(".coveragerc", "codecov.yml", ".codecov.yml", ".nycrc", ".nycrc.json"):
+        return ok("coverage config")
+    blob = (r.pyproject_text() + "\n" + r.cfg_text("setup.cfg", "tox.ini", "pytest.ini", "package.json")
+            + "\n" + "\n".join(r.read(f) for f in r.glob_base(r"^(vitest|jest)\.config\.[cm]?[jt]s$"))
+            + "\n" + r.ci_text)
+    if re.search(r"\[tool\.coverage|--cov\b|pytest-cov|coveragethreshold|\bc8\b|--coverage|coverprofile|"
+                 r"tarpaulin|llvm-cov", blob, re.I):
+        return ok("coverage in config/CI")
+    return no()
+
+
+def readme(r):
+    for f in r.root_files():
+        if re.match(r"readme(\..+)?$", f, re.I):
+            return f
+    return None
+
+
+def c_readme_exists(r):
+    f = readme(r)
+    if not f:
+        return no("no root README")
+    n = len(r.read(f))
+    return ok(f"{f} {n}B") if n >= 200 else no(f"{f} only {n}B")
+
+
+def c_readme_setup(r):
+    f = readme(r)
+    if not f:
+        return no("no README")
+    t = r.read(f)
+    if re.search(r"^#{1,4}\s.*(install|setup|set up|getting started|quick ?start|usage|running|run |develop|"
+                 r"build|instal|uso\b|ejecut|desarroll|puesta en marcha|c[oó]mo (correr|usar)|arranque)", t, re.I | re.M):
+        return ok("setup/run heading")
+    if re.search(r"^\s*(\$ )?(npm|pnpm|yarn|bun|pip|uv|poetry|make|docker|python3?|go|cargo) ", t, re.M):
+        return ok("run commands in README")
+    return no("README has no setup/run section")
+
+
+AGENT_NAMES = ("agents.md", "claude.md", "gemini.md", ".cursorrules", "copilot-instructions.md")
+
+
+def agent_docs(r):
+    out = []
+    for f in r.files:
+        fl = f.lower()
+        if fl.count("/") <= 1 and os.path.basename(fl) in AGENT_NAMES:
+            out.append(f)
+        elif fl.startswith(".cursor/rules/") and fl.endswith((".md", ".mdc")):
+            out.append(f)
+    return out
+
+
+def c_agent_doc(r):
+    d = agent_docs(r)
+    return ok(d[0]) if d else no("no AGENTS.md / CLAUDE.md")
+
+
+def c_agent_sub(r):
+    d = [f for f in agent_docs(r) if os.path.basename(f).lower() in AGENT_NAMES]
+    if not d:
+        return no("no agent doc")
+    best = max(d, key=lambda f: len(r.read(f)))
+    t = r.read(best)
+    cmd = re.search(r"\b(test|pytest|vitest|jest|lint|ruff|eslint|build|npm|pnpm|make|cargo|go test|tsc|mypy)\b", t, re.I)
+    if len(t) >= 500 and cmd:
+        return ok(f"{best} {len(t)}B with commands")
+    return no(f"{best} {len(t)}B, " + ("no run/test/lint commands" if not cmd else "too short (< 500B)"))
+
+
+def c_arch(r):
+    for f in r.files:
+        fl = f.lower()
+        if (re.match(r"(docs?/.*\.md|spec\.md|adr/.*\.md)", fl)
+                or re.search(r"(^|/)(architecture|design|decisions)[^/]*\.md$", fl)):
+            return ok(f)
+    return no("no docs/ or ARCHITECTURE.md")
+
+
+def c_env_example(r):
+    if not (r.lang or r.named("docker-compose.yml", "compose.yml", "docker-compose.yaml")):
+        return NA
+    hits = [f for f in r.files if re.search(r"(^|/)(\.env(\.[a-z]+)?\.(example|sample|template|dist)|"
+                                            r"(example|sample)\.env|env\.(example|sample))$", f.lower())
+            and not NOISE.search(f)]
+    return ok(hits[0]) if hits else no()
+
+
+def c_container(r):
+    if not r.lang:
+        return NA
+    if (r.named("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml", "devcontainer.json",
+                "flake.nix", "shell.nix")
+            or any(f.startswith(".devcontainer/") for f in r.files)):
+        return ok("compose/devcontainer")
+    return no("no docker-compose / devcontainer")
+
+
+def c_setup(r):
+    if not r.lang:
+        return NA
+    for f in r.named("makefile", "justfile", "taskfile.yml"):
+        if re.search(r"^(setup|install|bootstrap|init|dev|deps)\s*:", r.read(f), re.M):
+            return ok(f + " setup target")
+    if [f for f in r.files if re.match(r"(scripts?|bin|tools)/(setup|bootstrap|install|dev|init)[^/]*$", f.lower())
+            or f.lower() in ("setup.sh", "bootstrap.sh", "install.sh", "dev.sh")]:
+        return ok("setup script")
+    for f, p in r.pkg():
+        if any(k in (p.get("scripts") or {}) for k in ("setup", "bootstrap", "postinstall", "prepare")):
+            return ok(f + " setup script")
+    return no()
+
+
+def c_gitignore(r):
+    txt = "\n".join(r.read(f) for f in r.named(".gitignore"))
+    if not txt.strip():
+        return no("no .gitignore")
+    env = re.search(r"^/?(\*\*/)?\.env(\*|\.\*|\.local)?\s*$|^\*\.env\s*$|^/?\.env\*", txt, re.M)
+    key = re.search(r"^\*?\*?/?\*\.(pem|key|p12|pfx)\s*$|^/?secrets?/?\s*$|^id_rsa", txt, re.M)
+    miss = [n for n, v in ((".env", env), ("*.pem/*.key/secrets", key)) if not v]
+    return ok(".env + keys ignored") if not miss else no("not ignored: " + ", ".join(miss))
+
+
+SECRET_NAME = re.compile(r"(^|/)(\.env(\.(?!example|sample|template|dist|defaults)[^/]*)?|"
+                         r"[^/]*\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|ed25519|ecdsa|dsa)|credentials\.json|"
+                         r"secrets?\.(json|ya?ml|env)|service[-_]account[^/]*\.json)$", re.I)
+
+
+def tracked_secrets(r):
+    out = []
+    for f in r.files:
+        if not SECRET_NAME.search(f) or FIXTURE.search(f.lower()) or f.lower().endswith((".pub", ".example", ".sample")):
+            continue
+        if f.lower().endswith((".pem", ".key")):
+            # a .pem/.key holding only certificates (no private key block) is public material
+            if "PRIVATE KEY" not in r.read(f, 8000):
+                continue
+        out.append(f)
+    return out
+
+
+def c_no_secret_files(r):
+    bad = tracked_secrets(r)
+    if not bad:
+        return ok("none tracked")
+    return no("tracked: " + ", ".join(bad[:4]) + (f" (+{len(bad) - 4})" if len(bad) > 4 else ""))
+
+
+def c_secret_scan(r):
+    if r.named(".gitleaks.toml", "gitleaks.toml", ".gitleaksignore", ".secrets.baseline", ".trufflehogignore",
+               ".trufflehog.yml"):
+        return ok("scanner config")
+    blob = r.ci_text + "\n" + r.cfg_text(".pre-commit-config.yaml")
+    if re.search(r"gitleaks|trufflehog|detect-secrets|secret-scan|ggshield|git-secrets", blob, re.I):
+        return ok("scanner in CI/pre-commit")
+    return no()
+
+
+def c_deps_update(r):
+    if r.named("dependabot.yml", "dependabot.yaml", "renovate.json", "renovate.json5", ".renovaterc",
+               ".renovaterc.json"):
+        return ok("update bot config")
+    for f, p in r.pkg():
+        if "renovate" in p:
+            return ok(f + " renovate")
+    return no()
+
+
+def c_sast(r):
+    if r.named(".semgrep.yml", ".semgrep.yaml", ".bandit", "sonar-project.properties", ".snyk"):
+        return ok("SAST config")
+    if re.search(r"codeql|semgrep|bandit|gosec|snyk|trivy|sonar|njsscan|brakeman|pip-audit|npm audit|pnpm audit|"
+                 r"osv-scanner|safety check|cargo audit|govulncheck|dependency-review|grype", r.ci_text):
+        return ok("SAST/audit in CI")
+    return no()
+
+
+def c_contributing(r):
+    h = [f for f in r.files if re.match(r"(\.github/|docs/)?contributing(\..+)?$", f, re.I)]
+    return ok(h[0]) if h else no()
+
+
+def c_pr(r):
+    h = [f for f in r.files if re.search(r"(^|/)pull_request_template(\..+|/)", f, re.I)]
+    return ok(h[0]) if h else no()
+
+
+def c_issue(r):
+    h = [f for f in r.files if re.search(r"(^|/)issue_template(/|\.)", f, re.I)]
+    return ok(h[0]) if h else no()
+
+
+CRITERIA = [
+    # id, pillar, function, label, fix(callable(repo)->str)
+    ("lint", "style", c_lint, "linter configured",
+     lambda r, ev="": lang_fix(r, "py: add [tool.ruff] to pyproject.toml (select E,F,I,B)",
+                               "ts/js: add eslint.config.js or biome.json", "go: add .golangci.yml")),
+    ("formatter", "style", c_format, "formatter configured",
+     lambda r, ev="": lang_fix(r, "py: add [tool.ruff.format] (or black) to pyproject.toml",
+                               "ts/js: add .prettierrc or biome.json and a `format` script")),
+    ("typecheck", "style", c_typecheck, "type checker configured",
+     lambda r, ev="": ("py: add [tool.mypy] (or pyrightconfig.json) to pyproject.toml and run it in CI"
+                       if "python" in ev else
+                       "ts/js: add tsconfig.json with \"strict\": true and a `typecheck` script (tsc --noEmit)")),
+    ("typecheck_strict", "style", c_typecheck_strict, "type checker strict",
+     lambda r, ev="": ("py: set strict = true (or disallow_untyped_defs) under [tool.mypy]"
+                       if "python" in ev else "ts: set \"strict\": true in tsconfig.json")),
+    ("hooks", "style", c_hooks, "pre-commit/lefthook/husky",
+     lambda r: "add .pre-commit-config.yaml (ruff/eslint + gitleaks) so agent edits are checked before commit"),
+    ("ci_style", "style", c_ci_style, "CI runs lint/type checks",
+     lambda r: "add a CI step running the linter and type checker"),
+    ("lockfile", "build", c_lockfile, "lockfile tracked",
+     lambda r: "commit a lockfile (uv.lock / package-lock.json / pnpm-lock.yaml) for reproducible installs"),
+    ("build_entry", "build", c_build, "declared build/run entry",
+     lambda r: "add a Makefile (or package.json scripts) with build/run targets"),
+    ("runtime_pin", "build", c_runtime, "runtime version pinned",
+     lambda r: ("add .python-version and requires-python in pyproject.toml" if "py" in r.lang else
+                "add .nvmrc and package.json engines.node" if r.lang & {"ts", "js"} else
+                "pin the runtime version")),
+    ("tests_exist", "testing", c_tests_exist, "test files exist (>= 3)",
+     lambda r: "add tests: start with smoke/regression tests for the core entry points so agents have a pass/fail signal"),
+    ("tests_substantial", "testing", c_tests_sub, "tests >= 5 % of source files",
+     lambda r: "grow the test suite toward >= 1 test file per 20 source files, starting with the most-edited modules"),
+    ("test_command", "testing", c_test_cmd, "declared test command",
+     lambda r: ("add [tool.pytest.ini_options] and a `make test` target" if "py" in r.lang else
+                "add a `test` script to package.json (vitest/jest)" if r.lang & {"ts", "js"} else
+                "document one canonical test command (Makefile `test` target)")),
+    ("ci_exists", "testing", c_ci_exists, "CI config tracked",
+     lambda r: "add .github/workflows/ci.yml running install, lint, typecheck and tests on every push/PR"),
+    ("ci_runs_tests", "testing", c_ci_tests, "CI runs tests",
+     lambda r: "make the CI workflow run the test command"),
+    ("coverage", "testing", c_coverage, "coverage configured",
+     lambda r: "add coverage config (pytest-cov / c8 / vitest coverage) and report it in CI"),
+    ("readme_exists", "docs", c_readme_exists, "README (>= 200 B)",
+     lambda r: "add a root README.md describing what the repo is and how to run it"),
+    ("readme_setup", "docs", c_readme_setup, "README has setup/run",
+     lambda r: "add Setup / Run / Test sections with copy-pasteable commands to README.md"),
+    ("agent_doc", "docs", c_agent_doc, "AGENTS.md or CLAUDE.md",
+     lambda r: "add AGENTS.md: layout, how to build/test/lint, conventions, what not to touch"),
+    ("agent_doc_substance", "docs", c_agent_sub, "agent doc >= 500 B with commands",
+     lambda r: "put the exact build/test/lint commands and gotchas into AGENTS.md/CLAUDE.md"),
+    ("arch_doc", "docs", c_arch, "architecture/design doc",
+     lambda r: "add docs/ARCHITECTURE.md (module map + data flow) so agents can navigate"),
+    ("env_example", "devenv", c_env_example, ".env.example present",
+     lambda r: "add .env.example listing every required variable with dummy values"),
+    ("container_env", "devenv", c_container, "docker-compose/devcontainer",
+     lambda r: "add docker-compose.yml or .devcontainer/ so dependencies (DB, redis) start with one command"),
+    ("setup_script", "devenv", c_setup, "setup script/target",
+     lambda r: "add `make setup` (or scripts/setup.sh) that installs deps and seeds a dev environment"),
+    ("gitignore_secrets", "security", c_gitignore, ".gitignore covers .env/keys",
+     lambda r: "add .env, .env.*, *.pem, *.key to .gitignore"),
+    ("no_tracked_secrets", "security", c_no_secret_files, "no secret-bearing files tracked",
+     lambda r: "git rm --cached the tracked secret file(s) (paths in evidence), rotate them, then ignore them"),
+    ("secret_scanning", "security", c_secret_scan, "secret scanning configured",
+     lambda r: "add .gitleaks.toml and a gitleaks pre-commit hook / CI step"),
+    ("dep_updates", "security", c_deps_update, "dependabot/renovate config",
+     lambda r: "add .github/dependabot.yml (or renovate.json) for the repo's ecosystems"),
+    ("sast_ci", "security", c_sast, "SAST / dependency audit in CI",
+     lambda r: "add CodeQL or semgrep plus pip-audit/npm audit to CI"),
+    ("contributing", "tasks", c_contributing, "CONTRIBUTING",
+     lambda r: "add CONTRIBUTING.md: branch naming, how to run checks, review expectations"),
+    ("pr_template", "tasks", c_pr, "PR template",
+     lambda r: "add .github/pull_request_template.md with a test-plan checklist"),
+    ("issue_template", "tasks", c_issue, "issue templates",
+     lambda r: "add .github/ISSUE_TEMPLATE/ (bug, task) with reproduction/acceptance fields"),
+]
+
+
+def lang_fix(r, py=None, js=None, go=None):
+    parts = []
+    if "py" in r.lang and py:
+        parts.append(py)
+    if r.lang & {"ts", "js"} and js:
+        parts.append(js)
+    if "go" in r.lang and go:
+        parts.append(go)
+    return "; ".join(parts) or "configure the tool for this repo's language"
+
+
+def score(path):
+    r = Repo(path)
+    results = []
+    for cid, pillar, fn, label, fix in CRITERIA:
+        try:
+            app, passed, ev = fn(r)
+        except Exception as e:  # keep the scan going
+            app, passed, ev = False, False, f"error: {type(e).__name__}"
+        results.append({"id": cid, "pillar": pillar, "label": label, "applicable": app,
+                        "pass": bool(passed and app), "evidence": ev,
+                        "fix": None if (passed or not app) else (fix(r, ev) if fix.__code__.co_argcount > 1 else fix(r))})
+    pill = {}
+    for p in PILLARS:
+        rs = [x for x in results if x["pillar"] == p and x["applicable"]]
+        pill[p] = round(100 * sum(x["pass"] for x in rs) / len(rs)) if rs else None
+    app = [x for x in results if x["applicable"]]
+    overall = round(100 * sum(x["pass"] for x in app) / len(app)) if app else 0
+    testing = pill["testing"] if pill["testing"] is not None else 0
+    level = 1
+    for lv, gate in sorted(GATES.items()):
+        if overall >= gate and testing >= gate:
+            level = lv
+    failed = [x for x in results if x["applicable"] and not x["pass"]]
+    ids = {x["id"] for x in failed}
+    ranked = [x for x in failed
+              if not (x["id"] in ("ci_runs_tests", "ci_style") and "ci_exists" in ids)
+              and not (x["id"] == "tests_substantial" and "tests_exist" in ids)
+              and not (x["id"] == "typecheck_strict" and "typecheck" in ids)
+              and not (x["id"] == "agent_doc_substance" and "agent_doc" in ids)]
+    ranked.sort(key=lambda x: -IMPACT.get(x["id"], 0))
+    return {"repo": r.path, "name": os.path.basename(r.path), "langs": sorted(r.lang), "level": level,
+            "overall": overall, "pillars": pill, "tracked_files": len(r.files),
+            "test_files": len(test_files(r)),
+            "passed": sum(x["pass"] for x in app), "applicable": len(app),
+            "top_fixes": [{"id": x["id"], "fix": x["fix"], "evidence": x["evidence"]} for x in ranked[:3]],
+            "criteria": results}
+
+
+def fmt(v):
+    return "n/a" if v is None else f"{v}%"
+
+
+def main(argv):
+    flags = [a for a in argv if a.startswith("--")]
+    paths = [a for a in argv if not a.startswith("--")]
+    if not paths or "--help" in flags:
+        print(__doc__)
+        return 2
+    res = [score(p) for p in paths]
+    if "--json" in flags:
+        print(json.dumps(res, indent=1))
+        return 0
+    if "--md" in flags:
+        print("| repo | level | overall | " + " | ".join(PILLARS) + " | langs | test files |")
+        print("|" + "---|" * (len(PILLARS) + 5))
+        for x in sorted(res, key=lambda x: (-x["level"], -x["overall"], x["name"])):
+            print(f"| {x['name']} | L{x['level']} | {x['overall']}% | "
+                  + " | ".join(fmt(x['pillars'][p]) for p in PILLARS)
+                  + f" | {','.join(x['langs']) or '-'} | {x['test_files']} |")
+        return 0
+    for x in res:
+        print(f"{x['name']}: L{x['level']}  overall {x['overall']}% ({x['passed']}/{x['applicable']})  "
+              + "  ".join(f"{p}={fmt(x['pillars'][p])}" for p in PILLARS))
+        for c in x["criteria"]:
+            if c["applicable"] and not c["pass"]:
+                print(f"   FAIL {c['id']:<20} {c['evidence']}\n        fix: {c['fix']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
