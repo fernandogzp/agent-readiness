@@ -38,15 +38,9 @@ Its report on this repository:
 
 ```
 $ ./agent-readiness .
-agent-readiness: L1  overall 23% (3/13)  style=n/a  build=n/a  testing=n/a  docs=40%  devenv=n/a  security=20%  tasks=0%
-   FAIL agent_doc            no AGENTS.md / CLAUDE.md
-        fix: add AGENTS.md: layout, how to build/test/lint, conventions, what not to touch
-   FAIL agent_doc_substance  no agent doc
-        fix: put the exact build/test/lint commands and gotchas into AGENTS.md/CLAUDE.md
+agent-readiness: L1  overall 46% (6/13)  style=n/a  build=n/a  testing=n/a  docs=80%  devenv=n/a  security=40%  tasks=0%
    FAIL arch_doc             no docs/ or ARCHITECTURE.md
         fix: add docs/ARCHITECTURE.md (module map + data flow) so agents can navigate
-   FAIL gitignore_secrets    not ignored: .env, *.pem/*.key/secrets
-        fix: add .env, .env.*, *.pem, *.key to .gitignore
    FAIL secret_scanning      
         fix: add .gitleaks.toml and a gitleaks pre-commit hook / CI step
    FAIL dep_updates          
@@ -67,15 +61,18 @@ And on the tools I have published, this one included:
 $ ./agent-readiness ../agent-readiness ../cc-guard ../ci-fast ../heavy ../proof-profile --md
 | repo | level | overall | style | build | testing | docs | devenv | security | tasks | langs | test files |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| agent-readiness | L1 | 23% | n/a | n/a | n/a | 40% | n/a | 20% | 0% | - | 1 |
-| ci-fast | L1 | 23% | n/a | n/a | n/a | 40% | n/a | 20% | 0% | - | 1 |
-| heavy | L1 | 23% | n/a | n/a | n/a | 40% | n/a | 20% | 0% | - | 0 |
+| agent-readiness | L1 | 46% | n/a | n/a | n/a | 80% | n/a | 40% | 0% | - | 1 |
+| ci-fast | L1 | 46% | n/a | n/a | n/a | 80% | n/a | 40% | 0% | - | 1 |
+| heavy | L1 | 46% | n/a | n/a | n/a | 80% | n/a | 40% | 0% | - | 0 |
+| proof-profile | L1 | 27% | 17% | 0% | 17% | 80% | 0% | 40% | 0% | py | 0 |
 | cc-guard | L1 | 13% | 0% | 0% | 0% | 40% | 33% | 20% | 0% | py | 1 |
-| proof-profile | L1 | 13% | 0% | 0% | 17% | 40% | 0% | 20% | 0% | py | 0 |
 ```
 
-These are low scores, and the report is right. They are small tools. Most have a test script, and none has
-a linter config, a type checker or CI that runs the tests. I publish the table as it came out.
+These are low scores, and I publish the table as it came out. The first version of this table had them between
+13 % and 23 %. For four of the five, adding CI that runs the tests and a guide for agents raised the documentation
+score; cc-guard has not had that change. The level stays
+at 1 for the single-script tools because the script sees no language in them, so their tests and CI are not
+counted (see Limits). That is a blind spot of this tool, shown here on my own repositories.
 
 ## How it scores
 
@@ -125,7 +122,8 @@ The exact rule behind each criterion is a short function in the script. Read it 
 
 ## Tests
 
-`python3 test_agent_readiness.py` builds throwaway git repositories and runs the real script on them. This is
+`python3 test_agent_readiness.py` builds throwaway git repositories and runs the real script on them. The same
+lint and tests run on GitHub on every push: see [`.github/workflows/ci.yml`](.github/workflows/ci.yml). This is
 its real output:
 
 ```
@@ -163,7 +161,8 @@ of README, and the testing pillar also counts the test command, CI and coverage.
   this one, is seen as having no language, and the language-specific criteria drop out.
 - **Headings.** The README check looks for setup or usage headings in English and Spanish.
 - **Files are read up to 200 000 characters.**
-- Tested on one machine only: Python 3.12, git 2.43, Ubuntu 24.04.
+- Tested in two places: my machine (Python 3.12, git 2.43, Ubuntu 24.04) and GitHub's ubuntu-24.04 runner on
+  every push.
 
 ## Licence
 
