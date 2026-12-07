@@ -38,9 +38,39 @@ Its report on this repository:
 
 ```
 $ ./agent-readiness .
-agent-readiness: L1  overall 46% (6/13)  style=n/a  build=n/a  testing=n/a  docs=80%  devenv=n/a  security=40%  tasks=0%
+agent-readiness: L1  overall 27% (8/30)  style=17%  build=0%  testing=17%  docs=80%  devenv=0%  security=40%  tasks=0%
+   FAIL lint                 
+        fix: py: add [tool.ruff] to pyproject.toml (select E,F,I,B)
+   FAIL formatter            
+        fix: py: add [tool.ruff.format] (or black) to pyproject.toml
+   FAIL typecheck            python without mypy/pyright config
+        fix: py: add [tool.mypy] (or pyrightconfig.json) to pyproject.toml and run it in CI
+   FAIL typecheck_strict     python type checker not strict
+        fix: py: set strict = true (or disallow_untyped_defs) under [tool.mypy]
+   FAIL hooks                
+        fix: add .pre-commit-config.yaml (ruff/eslint + gitleaks) so agent edits are checked before commit
+   FAIL build_entry          
+        fix: add a Makefile (or package.json scripts) with build/run targets
+   FAIL runtime_pin          
+        fix: add .python-version and requires-python in pyproject.toml
+   FAIL tests_exist          1 test files (need >= 3)
+        fix: add tests: start with smoke/regression tests for the core entry points so agents have a pass/fail signal
+   FAIL tests_substantial    1 test / 1 source = 100% (need >= 5 % and >= 5 files)
+        fix: grow the test suite toward >= 1 test file per 20 source files, starting with the most-edited modules
+   FAIL test_command         
+        fix: add [tool.pytest.ini_options] and a `make test` target
+   FAIL ci_runs_tests        CI does not run tests
+        fix: make the CI workflow run the test command
+   FAIL coverage             
+        fix: add coverage config (pytest-cov / c8 / vitest coverage) and report it in CI
    FAIL arch_doc             no docs/ or ARCHITECTURE.md
         fix: add docs/ARCHITECTURE.md (module map + data flow) so agents can navigate
+   FAIL env_example          
+        fix: add .env.example listing every required variable with dummy values
+   FAIL container_env        no docker-compose / devcontainer
+        fix: add docker-compose.yml or .devcontainer/ so dependencies (DB, redis) start with one command
+   FAIL setup_script         
+        fix: add `make setup` (or scripts/setup.sh) that installs deps and seeds a dev environment
    FAIL secret_scanning      
         fix: add .gitleaks.toml and a gitleaks pre-commit hook / CI step
    FAIL dep_updates          
@@ -61,18 +91,30 @@ And on the tools I have published, this one included:
 $ ./agent-readiness ../agent-readiness ../cc-guard ../ci-fast ../heavy ../proof-profile --md
 | repo | level | overall | style | build | testing | docs | devenv | security | tasks | langs | test files |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| agent-readiness | L1 | 46% | n/a | n/a | n/a | 80% | n/a | 40% | 0% | - | 1 |
-| ci-fast | L1 | 46% | n/a | n/a | n/a | 80% | n/a | 40% | 0% | - | 1 |
 | heavy | L1 | 46% | n/a | n/a | n/a | 80% | n/a | 40% | 0% | - | 0 |
+| agent-readiness | L1 | 27% | 17% | 0% | 17% | 80% | 0% | 40% | 0% | py | 1 |
+| cc-guard | L1 | 27% | 0% | 0% | 33% | 60% | 33% | 20% | 33% | py | 1 |
+| ci-fast | L1 | 27% | 17% | 0% | 17% | 80% | 0% | 40% | 0% | py | 1 |
 | proof-profile | L1 | 27% | 17% | 0% | 17% | 80% | 0% | 40% | 0% | py | 0 |
-| cc-guard | L1 | 13% | 0% | 0% | 0% | 40% | 33% | 20% | 0% | py | 1 |
 ```
 
 These are low scores, and I publish the table as it came out. The first version of this table had them between
 13 % and 23 %. For four of the five, adding CI that runs the tests and a guide for agents raised the documentation
-score; cc-guard has not had that change. The level stays
-at 1 for the single-script tools because the script sees no language in them, so their tests and CI are not
-counted (see Limits). That is a blind spot of this tool, shown here on my own repositories.
+score; cc-guard has not had that change.
+
+An earlier version of the script saw no language in `agent-readiness` and `ci-fast`, which are each one script
+with no extension, so their tests and CI were not counted and both showed 46 %. It now reads the first line of
+a file with no extension: a `python3` shebang makes the file Python. Both are now seen as Python and fell to
+27 %, because the Python criteria (a linter, a type checker, a test command...) now apply and they fail them.
+That is a lower score and a truer one. `heavy` is a bash script, and the scorer has no shell language, so it
+still shows 46 % with its tests and CI not counted: that blind spot is still there.
+
+All five stay at level 1, and the reason is now different. The level needs the testing pillar to reach 40 %,
+and it is 17 % for three of them and 33 % for cc-guard. Each has one test file (proof-profile has none that
+the script recognises: its checks are in `check.py`), and the script asks for three. In `agent-readiness`,
+`ci-fast` and `proof-profile`, the CI runs `python3 <file>` and the script does not recognise that as a test
+command or as CI running tests. Both are blind spots of this tool, shown here on my own repositories: it knows
+a pytest-style layout better than a plain `python3 test_x.py`.
 
 ## How it scores
 
@@ -130,22 +172,28 @@ its real output:
 test_a_bare_repository_is_level_1 (__main__.AgentReadiness.test_a_bare_repository_is_level_1) ... ok
 test_a_criterion_that_does_not_apply_leaves_the_count (__main__.AgentReadiness.test_a_criterion_that_does_not_apply_leaves_the_count) ... ok
 test_a_directory_that_is_not_a_repository_is_refused (__main__.AgentReadiness.test_a_directory_that_is_not_a_repository_is_refused) ... ok
+test_a_helper_script_does_not_add_a_language_to_a_repository_that_has_one (__main__.AgentReadiness.test_a_helper_script_does_not_add_a_language_to_a_repository_that_has_one) ... ok
 test_a_prepared_repository_scores_higher_and_passes_testing (__main__.AgentReadiness.test_a_prepared_repository_scores_higher_and_passes_testing) ... ok
+test_a_shebang_that_names_no_known_language_gives_none (__main__.AgentReadiness.test_a_shebang_that_names_no_known_language_gives_none) ... ok
 test_a_tracked_env_file_fails_the_secret_check (__main__.AgentReadiness.test_a_tracked_env_file_fails_the_secret_check) ... ok
+test_an_extensionless_script_with_a_shebang_gives_its_language (__main__.AgentReadiness.test_an_extensionless_script_with_a_shebang_gives_its_language)
+A tool that is one script with no extension, like ci-fast, is still Python. ... ok
 test_every_failed_criterion_comes_with_a_fix (__main__.AgentReadiness.test_every_failed_criterion_comes_with_a_fix) ... ok
 test_it_never_runs_the_repository (__main__.AgentReadiness.test_it_never_runs_the_repository) ... ok
 test_markdown_table_has_one_row_per_repository (__main__.AgentReadiness.test_markdown_table_has_one_row_per_repository) ... ok
+test_only_files_without_an_extension_are_read_for_a_shebang (__main__.AgentReadiness.test_only_files_without_an_extension_are_read_for_a_shebang) ... ok
 test_the_level_needs_the_testing_pillar_too (__main__.AgentReadiness.test_the_level_needs_the_testing_pillar_too)
 Good docs and style, but no tests, no test command and no CI: the overall score clears a gate, the level does not. ... ok
 
 ----------------------------------------------------------------------
-Ran 9 tests in 1.926s
+Ran 13 tests in 17.444s
 
 OK
 ```
 
 To see that the tests can fail, I removed the testing-pillar condition from the level rule in a copy of the
-script. One test went red.
+script. One test went red. When I added the shebang tests, the one that expects a language failed on the
+script as it was, in all six cases; the ones that expect none passed before and after.
 
 The first version of two tests failed, and the fault was in the tests: I had assumed a README of any length
 counts, and that a repository without test files has a testing score of zero. The script asks for 200 bytes
@@ -157,8 +205,15 @@ of README, and the testing pillar also counts the test command, CI and coverage.
   gates: I picked them. They are in the script, and you can change them.
 - **It reads names and text, not behaviour.** A linter config that nobody runs still passes.
 - **Languages.** It knows Python, TypeScript, JavaScript, Go and Rust. A language counts only with three or
-  more files of that kind, or a manifest near the root. A tool that is one script without an extension, like
-  this one, is seen as having no language, and the language-specific criteria drop out.
+  more files of that kind, or a manifest near the root. A file with no extension counts as code when its first
+  line is a shebang for `python`, `python3`, `pythonX.Y` or `node`, directly or through `/usr/bin/env` (with or
+  without `-S` and arguments). If that leaves the repository with no language, such a script at the root or
+  one directory down (not in `docs/`, `scripts/`, `tools/`, `examples/` or a test directory) gives its
+  language, so a tool that is one script is Python. Where a repository already has a language, an
+  extensionless script is one more code file and nothing else. Files with an extension are not read for a shebang. A shell script (`#!/bin/bash`) has no
+  language here, because the scorer has no shell language: a repository of shell scripts is still seen as
+  having none, and its language-specific criteria drop out. One asymmetry: a lone `main.py` with nothing else
+  is still not a language, but a lone script with a shebang is.
 - **Headings.** The README check looks for setup or usage headings in English and Spanish.
 - **Files are read up to 200 000 characters.**
 - Tested in two places: my machine (Python 3.12, git 2.43, Ubuntu 24.04) and GitHub's ubuntu-24.04 runner on

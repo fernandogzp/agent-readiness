@@ -96,6 +96,41 @@ class AgentReadiness(unittest.TestCase):
         self.assertFalse(by_id["typecheck"]["applicable"])
         self.assertLess(rep["applicable"], len(rep["criteria"]))
 
+    def test_an_extensionless_script_with_a_shebang_gives_its_language(self):
+        """A tool that is one script with no extension, like ci-fast, is still Python."""
+        test = {"test_tool.py": "def test_x():\n    assert True\n"}
+        for first, lang in (("#!/usr/bin/env python3", "py"), ("#!/usr/bin/python3.12", "py"),
+                            ("#!/usr/bin/python", "py"), ("#! /usr/bin/env -S python3 -u", "py"),
+                            ("#!/usr/bin/env node", "js"), ("#!/usr/bin/env -S node --no-warnings", "js")):
+            with self.subTest(first=first):
+                rep = report(self.repo({"tool": first + "\nprint('hi')\n", **test}))
+                self.assertEqual(rep["langs"], [lang])
+                by_id = {c["id"]: c for c in rep["criteria"]}
+                self.assertTrue(by_id["tests_exist"]["applicable"])
+
+    def test_a_shebang_that_names_no_known_language_gives_none(self):
+        test = {"test_tool.py": "def test_x():\n    assert True\n"}
+        for name, text in (("bash shebang", "#!/bin/bash\necho hi\n"),
+                           ("env sh shebang", "#!/usr/bin/env sh\necho hi\n"),
+                           ("a comment that mentions python", "# python3 script, run it with python3\nprint('hi')\n"),
+                           ("python on the second line", "#!/bin/bash\n# exec python3 later\n"),
+                           ("a shebang with a space before it", " #!/usr/bin/env python3\nprint('hi')\n")):
+            with self.subTest(name):
+                rep = report(self.repo({"tool": text, "notes.txt": "x\n"}))
+                self.assertEqual(rep["langs"], [])
+        # a shell script is not Python even when a test file sits beside it
+        self.assertEqual(report(self.repo({"tool": "#!/bin/bash\necho hi\n", **test}))["langs"], [])
+
+    def test_only_files_without_an_extension_are_read_for_a_shebang(self):
+        files = {"run.sh": "#!/usr/bin/env python3\nprint('hi')\n", "notes.txt": "#!/usr/bin/env python3\n"}
+        self.assertEqual(report(self.repo(files))["langs"], [])
+
+    def test_a_helper_script_does_not_add_a_language_to_a_repository_that_has_one(self):
+        files = {"go.mod": "module demo\n\ngo 1.22\n", "main.go": "package main\n", "release": "#!/usr/bin/env python3\n"}
+        self.assertEqual(report(self.repo(files))["langs"], ["go"])
+        # and a script in a scripts/ directory is a helper, not the project
+        self.assertEqual(report(self.repo({"scripts/release": "#!/usr/bin/env python3\n"}))["langs"], [])
+
     def test_a_tracked_env_file_fails_the_secret_check(self):
         rep = report(self.repo({**BARE, ".env": "TOKEN=x\n"}))
         by_id = {c["id"]: c for c in rep["criteria"]}

@@ -46,6 +46,8 @@ CODE_EXT = {
     "go": (".go",),
     "rs": (".rs",),
 }
+# The interpreter named by a shebang, for files with no extension. There is no shell language here.
+SHEBANG_LANG = ((re.compile(r"python(\d+(\.\d+)*)?$"), "py"), (re.compile(r"node$"), "js"))
 NOISE = re.compile(r"(^|/)(node_modules|vendor|dist|build|\.next|__pycache__|migrations|"
                    r"third_party|\.venv|venv|site-packages)(/|$)")
 TESTDIR = re.compile(r"(^|/)(tests?|__tests__|spec|e2e)(/|$)")
@@ -67,6 +69,7 @@ class Repo:
         self._cache = {}
         self.ci_files = self._ci_files()
         self.ci_text = self._ci_text()
+        self.shebang = self._shebang_scripts()
         self.lang = self._langs()
 
     # --- file helpers -------------------------------------------------------
@@ -117,13 +120,43 @@ class Repo:
         return "\n".join(self.read(f) for f in self.named(*names, maxdepth=2))
 
     # --- derived ------------------------------------------------------------
+    def _shebang_scripts(self):
+        """{path: language} for tracked files with no extension whose first line is a shebang naming
+        python or node (directly or through env, with or without -S and arguments)."""
+        res = {}
+        for f in self.files:
+            name = os.path.basename(f)
+            if os.path.splitext(name)[1] or NOISE.search(f):
+                continue
+            full = os.path.join(self.path, f)
+            try:
+                if os.path.islink(full):
+                    continue
+                with open(full, "rb") as fh:
+                    first = fh.read(256).split(b"\n", 1)[0].decode("utf-8", "replace")
+            except OSError:
+                continue
+            if not first.startswith("#!"):
+                continue
+            words = first[2:].split()
+            if words and os.path.basename(words[0]) == "env":
+                words = [w for w in words[1:] if not w.startswith("-") and "=" not in w]
+            interpreter = os.path.basename(words[0]) if words else ""
+            for rx, lang in SHEBANG_LANG:
+                if rx.match(interpreter):
+                    res[f] = lang
+        return res
+
     def _langs(self):
         """language present if >= 3 files AND >= 15 % of code files, or a manifest at depth <= 1
         (outside docs/scripts/tools/examples dirs). Keeps incidental helper scripts from
-        making a repo "polyglot"."""
+        making a repo "polyglot". An extensionless script with a shebang is a code file of its
+        language. If nothing else gave a language, such a script at depth <= 1 (outside the same
+        dirs) gives its own: a tool that is one script has no manifest and never reaches 3 files."""
         counts = {}
         for k, exts in CODE_EXT.items():
             counts[k] = sum(1 for f in self.lower if f.endswith(exts) and not NOISE.search(f))
+            counts[k] += sum(1 for v in self.shebang.values() if v == k)
         total = sum(counts.values()) or 1
         lang = {k for k, n in counts.items() if n >= 3 and n / total >= 0.15}
 
@@ -141,6 +174,9 @@ class Repo:
             lang.add("py")
         if man("package.json") and not (lang & {"ts", "js"}):
             lang.add("js")
+        if not lang:
+            lang |= {v for f, v in self.shebang.items() if f.count("/") <= 1
+                     and not re.search(r"(^|/)(docs?|scripts?|tools?|examples?|test|tests)/", f.lower())}
         return lang
 
     def _ci_files(self):
@@ -354,7 +390,8 @@ def src_files(r):
     exts = tuple(e for k in r.lang & set(CODE_EXT) for e in CODE_EXT[k])
     if not exts:
         return []
-    return [f for f in r.files if f.lower().endswith(exts) and not r.is_test(f) and not NOISE.search(f)
+    return [f for f in r.files if (f.lower().endswith(exts) or r.shebang.get(f) in r.lang)
+            and not r.is_test(f) and not NOISE.search(f)
             and not re.search(r"(^|/)(docs?|scripts?|examples?|tools?)/", f.lower())]
 
 
