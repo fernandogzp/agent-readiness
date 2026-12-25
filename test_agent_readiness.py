@@ -232,6 +232,20 @@ class AgentReadiness(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertIn("not a git repo", out)
 
+    def test_a_repository_without_a_readme_fails_the_readme_criterion(self):
+        rep = report(self.repo(BARE))
+        readme = next(c for c in rep["criteria"] if c["id"] == "readme_exists")
+        self.assertTrue(readme["applicable"])
+        self.assertFalse(readme["pass"])
+        self.assertEqual(readme["evidence"], "no root README")
+
+    def test_a_readme_of_exactly_200_bytes_passes(self):
+        rep = report(self.repo({**BARE, "README.md": "x" * 200}))
+        readme = next(c for c in rep["criteria"] if c["id"] == "readme_exists")
+        self.assertTrue(readme["applicable"])
+        self.assertTrue(readme["pass"])
+        self.assertEqual(readme["evidence"], "README.md 200B")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
