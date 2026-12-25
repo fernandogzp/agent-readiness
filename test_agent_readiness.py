@@ -161,6 +161,45 @@ class AgentReadiness(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(len([line for line in out.splitlines() if line.startswith("| ")]), 3)
 
+    def test_pillar_scores_are_percentages_out_of_100(self):
+        rep = report(self.repo(READY))
+        self.assertEqual(rep["pillars"]["testing"], 100)
+        for value in rep["pillars"].values():
+            if value is not None:
+                self.assertGreaterEqual(value, 0)
+                self.assertLessEqual(value, 100)
+
+    def test_the_level_gate_is_inclusive_at_exactly_the_threshold(self):
+        """Overall exactly 40 with testing above the gate is level 2, not level 1."""
+        files = {
+            "src/a.py": "x = 1\n",
+            "src/b.py": "y = 2\n",
+            "src/c.py": "z = 3\n",
+            "tests/test_a.py": "def test_a():\n    assert True\n",
+            "tests/test_b.py": "def test_b():\n    assert True\n",
+            "tests/test_c.py": "def test_c():\n    assert True\n",
+            "pytest.ini": "[pytest]\n",
+            ".github/workflows/ci.yml": "on: push\njobs:\n  ci:\n    runs-on: ubuntu-latest\n    steps: []\n",
+            "README.md": "# demo\n\nA demo repository used by the tests.\n\n## Setup\n\nRun it.\n" + "More words.\n" * 20,
+            "AGENTS.md": "# Agents\n\nRun the tests with `pytest`.\n" + "Detail.\n" * 60,
+            "docs/ARCHITECTURE.md": "# Architecture\n\nOne module.\n",
+            "CONTRIBUTING.md": "# Contributing\n\nOpen a pull request.\n",
+            ".env.example": "TOKEN=change-me\n",
+            ".gitignore": ".env\n*.pem\n*.key\n",
+        }
+        rep = report(self.repo(files))
+        self.assertEqual(rep["overall"], 40)
+        self.assertEqual(rep["pillars"]["testing"], 50)
+        self.assertEqual(rep["level"], 2)
+
+    def test_a_missing_ci_config_hides_its_dependent_failures_from_top_fixes(self):
+        files = {k: v for k, v in READY.items() if k != ".github/workflows/ci.yml"}
+        rep = report(self.repo(files))
+        ids = [x["id"] for x in rep["top_fixes"]]
+        self.assertIn("ci_exists", ids)
+        self.assertNotIn("ci_runs_tests", ids)
+        self.assertNotIn("ci_style", ids)
+
     def test_a_directory_that_is_not_a_repository_is_refused(self):
         d = tempfile.mkdtemp(prefix="agent-readiness-test-")
         self.addCleanup(shutil.rmtree, d, True)
