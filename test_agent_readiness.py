@@ -200,6 +200,31 @@ class AgentReadiness(unittest.TestCase):
         self.assertNotIn("ci_runs_tests", ids)
         self.assertNotIn("ci_style", ids)
 
+    def test_build_is_not_applicable_without_a_language_or_build_file(self):
+        rep = report(self.repo(BARE))
+        build = next(c for c in rep["criteria"] if c["id"] == "build_entry")
+        self.assertFalse(build["applicable"])
+        self.assertFalse(build["pass"])
+        self.assertEqual(build["evidence"], "n/a")
+
+    def test_pyproject_scripts_declare_a_build_entry(self):
+        files = {"pyproject.toml": "[project]\nname = 'demo'\n\n[project.scripts]\ndemo = 'demo:main'\n",
+                 "src/demo.py": "def main():\n    pass\n"}
+        rep = report(self.repo(files))
+        build = next(c for c in rep["criteria"] if c["id"] == "build_entry")
+        self.assertTrue(build["applicable"])
+        self.assertTrue(build["pass"])
+        self.assertEqual(build["evidence"], "pyproject scripts")
+
+    def test_a_versioned_dockerfile_declares_a_build_entry(self):
+        files = {"pyproject.toml": "[project]\nname = 'demo'\n",
+                 "Dockerfile.dev": "FROM python:3.12\n"}
+        rep = report(self.repo(files))
+        build = next(c for c in rep["criteria"] if c["id"] == "build_entry")
+        self.assertTrue(build["applicable"])
+        self.assertTrue(build["pass"])
+        self.assertEqual(build["evidence"], "Dockerfile")
+
     def test_a_directory_that_is_not_a_repository_is_refused(self):
         d = tempfile.mkdtemp(prefix="agent-readiness-test-")
         self.addCleanup(shutil.rmtree, d, True)
