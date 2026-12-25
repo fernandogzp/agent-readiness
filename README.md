@@ -173,20 +173,29 @@ test_a_bare_repository_is_level_1 (__main__.AgentReadiness.test_a_bare_repositor
 test_a_criterion_that_does_not_apply_leaves_the_count (__main__.AgentReadiness.test_a_criterion_that_does_not_apply_leaves_the_count) ... ok
 test_a_directory_that_is_not_a_repository_is_refused (__main__.AgentReadiness.test_a_directory_that_is_not_a_repository_is_refused) ... ok
 test_a_helper_script_does_not_add_a_language_to_a_repository_that_has_one (__main__.AgentReadiness.test_a_helper_script_does_not_add_a_language_to_a_repository_that_has_one) ... ok
+test_a_missing_ci_config_hides_its_dependent_failures_from_top_fixes (__main__.AgentReadiness.test_a_missing_ci_config_hides_its_dependent_failures_from_top_fixes) ... ok
 test_a_prepared_repository_scores_higher_and_passes_testing (__main__.AgentReadiness.test_a_prepared_repository_scores_higher_and_passes_testing) ... ok
+test_a_readme_of_exactly_200_bytes_passes (__main__.AgentReadiness.test_a_readme_of_exactly_200_bytes_passes) ... ok
+test_a_repository_without_a_readme_fails_the_readme_criterion (__main__.AgentReadiness.test_a_repository_without_a_readme_fails_the_readme_criterion) ... ok
 test_a_shebang_that_names_no_known_language_gives_none (__main__.AgentReadiness.test_a_shebang_that_names_no_known_language_gives_none) ... ok
 test_a_tracked_env_file_fails_the_secret_check (__main__.AgentReadiness.test_a_tracked_env_file_fails_the_secret_check) ... ok
+test_a_versioned_dockerfile_declares_a_build_entry (__main__.AgentReadiness.test_a_versioned_dockerfile_declares_a_build_entry) ... ok
 test_an_extensionless_script_with_a_shebang_gives_its_language (__main__.AgentReadiness.test_an_extensionless_script_with_a_shebang_gives_its_language)
 A tool that is one script with no extension, like ci-fast, is still Python. ... ok
+test_build_is_not_applicable_without_a_language_or_build_file (__main__.AgentReadiness.test_build_is_not_applicable_without_a_language_or_build_file) ... ok
 test_every_failed_criterion_comes_with_a_fix (__main__.AgentReadiness.test_every_failed_criterion_comes_with_a_fix) ... ok
 test_it_never_runs_the_repository (__main__.AgentReadiness.test_it_never_runs_the_repository) ... ok
 test_markdown_table_has_one_row_per_repository (__main__.AgentReadiness.test_markdown_table_has_one_row_per_repository) ... ok
 test_only_files_without_an_extension_are_read_for_a_shebang (__main__.AgentReadiness.test_only_files_without_an_extension_are_read_for_a_shebang) ... ok
+test_pillar_scores_are_percentages_out_of_100 (__main__.AgentReadiness.test_pillar_scores_are_percentages_out_of_100) ... ok
+test_pyproject_scripts_declare_a_build_entry (__main__.AgentReadiness.test_pyproject_scripts_declare_a_build_entry) ... ok
+test_the_level_gate_is_inclusive_at_exactly_the_threshold (__main__.AgentReadiness.test_the_level_gate_is_inclusive_at_exactly_the_threshold)
+Overall exactly 40 with testing above the gate is level 2, not level 1. ... ok
 test_the_level_needs_the_testing_pillar_too (__main__.AgentReadiness.test_the_level_needs_the_testing_pillar_too)
 Good docs and style, but no tests, no test command and no CI: the overall score clears a gate, the level does not. ... ok
 
 ----------------------------------------------------------------------
-Ran 13 tests in 17.444s
+Ran 21 tests in 3.168s
 
 OK
 ```
