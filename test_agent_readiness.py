@@ -246,6 +246,31 @@ class AgentReadiness(unittest.TestCase):
         self.assertTrue(readme["pass"])
         self.assertEqual(readme["evidence"], "README.md 200B")
 
+    def test_test_command_is_not_applicable_without_a_language(self):
+        rep = report(self.repo({"README.md": "# notes\n"}))
+        cmd = next(c for c in rep["criteria"] if c["id"] == "test_command")
+        self.assertFalse(cmd["applicable"])
+        self.assertFalse(cmd["pass"])
+        self.assertEqual(cmd["evidence"], "n/a")
+
+    def test_a_placeholder_npm_test_script_does_not_declare_a_test_command(self):
+        files = {"package.json": json.dumps({"name": "demo", "scripts": {
+                     "test": 'echo "Error: no test specified" && exit 1'}}),
+                 "index.js": "console.log('hi')\n"}
+        rep = report(self.repo(files))
+        cmd = next(c for c in rep["criteria"] if c["id"] == "test_command")
+        self.assertTrue(cmd["applicable"])
+        self.assertFalse(cmd["pass"])
+
+    def test_a_makefile_test_target_declares_the_test_command(self):
+        files = {"pyproject.toml": "[project]\nname = 'demo'\n", "main.py": "print('hi')\n",
+                 "Makefile": "test:\n\tpytest\n"}
+        rep = report(self.repo(files))
+        cmd = next(c for c in rep["criteria"] if c["id"] == "test_command")
+        self.assertTrue(cmd["applicable"])
+        self.assertTrue(cmd["pass"])
+        self.assertEqual(cmd["evidence"], "Makefile test target")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
