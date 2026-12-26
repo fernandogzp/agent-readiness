@@ -271,6 +271,48 @@ class AgentReadiness(unittest.TestCase):
         self.assertTrue(cmd["pass"])
         self.assertEqual(cmd["evidence"], "Makefile test target")
 
+    def test_typecheck_without_a_language_reports_na_not_an_error(self):
+        """No code language: the criterion is a real n/a with evidence, not an internal error."""
+        rep = report(self.repo({"README.md": "# notes\n", "notes.txt": "x\n"}))
+        tc = next(c for c in rep["criteria"] if c["id"] == "typecheck")
+        self.assertFalse(tc["applicable"])
+        self.assertFalse(tc["pass"])
+        self.assertEqual(tc["evidence"], "n/a")
+
+    def test_plain_js_with_checkjs_passes_typecheck(self):
+        """A JS-only repo is checked through jsconfig.json's checkJs."""
+        files = {"package.json": json.dumps({"name": "demo"}),
+                 "jsconfig.json": '{"compilerOptions": {"checkJs": true}}\n',
+                 "index.js": "console.log(\'hi\')\n"}
+        rep = report(self.repo(files))
+        self.assertEqual(rep["langs"], ["js"])
+        tc = next(c for c in rep["criteria"] if c["id"] == "typecheck")
+        self.assertTrue(tc["applicable"])
+        self.assertTrue(tc["pass"])
+        self.assertEqual(tc["evidence"], "checkJs")
+
+    def test_plain_js_without_checkjs_fails_typecheck_for_that_reason(self):
+        files = {"package.json": json.dumps({"name": "demo"}),
+                 "index.js": "console.log(\'hi\')\n"}
+        rep = report(self.repo(files))
+        self.assertEqual(rep["langs"], ["js"])
+        tc = next(c for c in rep["criteria"] if c["id"] == "typecheck")
+        self.assertTrue(tc["applicable"])
+        self.assertFalse(tc["pass"])
+        self.assertEqual(tc["evidence"], "plain JS without checkJs/tsconfig")
+
+    def test_a_tsconfig_covers_js_files_beside_ts_without_checkjs(self):
+        """js next to ts is checked through the tsconfig; no checkJs key is needed then."""
+        files = {"tsconfig.json": '{"compilerOptions": {}}\n',
+                 **{f"m{i}.ts": "export const x = 1;\n" for i in range(3)},
+                 **{f"m{i}.js": "module.exports = 1;\n" for i in range(3)}}
+        rep = report(self.repo(files))
+        self.assertEqual(rep["langs"], ["js", "ts"])
+        tc = next(c for c in rep["criteria"] if c["id"] == "typecheck")
+        self.assertTrue(tc["applicable"])
+        self.assertTrue(tc["pass"])
+        self.assertEqual(tc["evidence"], "tsconfig")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
