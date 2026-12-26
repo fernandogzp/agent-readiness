@@ -173,12 +173,16 @@ test_a_bare_repository_is_level_1 (__main__.AgentReadiness.test_a_bare_repositor
 test_a_criterion_that_does_not_apply_leaves_the_count (__main__.AgentReadiness.test_a_criterion_that_does_not_apply_leaves_the_count) ... ok
 test_a_directory_that_is_not_a_repository_is_refused (__main__.AgentReadiness.test_a_directory_that_is_not_a_repository_is_refused) ... ok
 test_a_helper_script_does_not_add_a_language_to_a_repository_that_has_one (__main__.AgentReadiness.test_a_helper_script_does_not_add_a_language_to_a_repository_that_has_one) ... ok
+test_a_makefile_test_target_declares_the_test_command (__main__.AgentReadiness.test_a_makefile_test_target_declares_the_test_command) ... ok
 test_a_missing_ci_config_hides_its_dependent_failures_from_top_fixes (__main__.AgentReadiness.test_a_missing_ci_config_hides_its_dependent_failures_from_top_fixes) ... ok
+test_a_placeholder_npm_test_script_does_not_declare_a_test_command (__main__.AgentReadiness.test_a_placeholder_npm_test_script_does_not_declare_a_test_command) ... ok
 test_a_prepared_repository_scores_higher_and_passes_testing (__main__.AgentReadiness.test_a_prepared_repository_scores_higher_and_passes_testing) ... ok
 test_a_readme_of_exactly_200_bytes_passes (__main__.AgentReadiness.test_a_readme_of_exactly_200_bytes_passes) ... ok
 test_a_repository_without_a_readme_fails_the_readme_criterion (__main__.AgentReadiness.test_a_repository_without_a_readme_fails_the_readme_criterion) ... ok
 test_a_shebang_that_names_no_known_language_gives_none (__main__.AgentReadiness.test_a_shebang_that_names_no_known_language_gives_none) ... ok
 test_a_tracked_env_file_fails_the_secret_check (__main__.AgentReadiness.test_a_tracked_env_file_fails_the_secret_check) ... ok
+test_a_tsconfig_covers_js_files_beside_ts_without_checkjs (__main__.AgentReadiness.test_a_tsconfig_covers_js_files_beside_ts_without_checkjs)
+js next to ts is checked through the tsconfig; no checkJs key is needed then. ... ok
 test_a_versioned_dockerfile_declares_a_build_entry (__main__.AgentReadiness.test_a_versioned_dockerfile_declares_a_build_entry) ... ok
 test_an_extensionless_script_with_a_shebang_gives_its_language (__main__.AgentReadiness.test_an_extensionless_script_with_a_shebang_gives_its_language)
 A tool that is one script with no extension, like ci-fast, is still Python. ... ok
@@ -188,14 +192,20 @@ test_it_never_runs_the_repository (__main__.AgentReadiness.test_it_never_runs_th
 test_markdown_table_has_one_row_per_repository (__main__.AgentReadiness.test_markdown_table_has_one_row_per_repository) ... ok
 test_only_files_without_an_extension_are_read_for_a_shebang (__main__.AgentReadiness.test_only_files_without_an_extension_are_read_for_a_shebang) ... ok
 test_pillar_scores_are_percentages_out_of_100 (__main__.AgentReadiness.test_pillar_scores_are_percentages_out_of_100) ... ok
+test_plain_js_with_checkjs_passes_typecheck (__main__.AgentReadiness.test_plain_js_with_checkjs_passes_typecheck)
+A JS-only repo is checked through jsconfig.json's checkJs. ... ok
+test_plain_js_without_checkjs_fails_typecheck_for_that_reason (__main__.AgentReadiness.test_plain_js_without_checkjs_fails_typecheck_for_that_reason) ... ok
 test_pyproject_scripts_declare_a_build_entry (__main__.AgentReadiness.test_pyproject_scripts_declare_a_build_entry) ... ok
+test_test_command_is_not_applicable_without_a_language (__main__.AgentReadiness.test_test_command_is_not_applicable_without_a_language) ... ok
 test_the_level_gate_is_inclusive_at_exactly_the_threshold (__main__.AgentReadiness.test_the_level_gate_is_inclusive_at_exactly_the_threshold)
 Overall exactly 40 with testing above the gate is level 2, not level 1. ... ok
 test_the_level_needs_the_testing_pillar_too (__main__.AgentReadiness.test_the_level_needs_the_testing_pillar_too)
 Good docs and style, but no tests, no test command and no CI: the overall score clears a gate, the level does not. ... ok
+test_typecheck_without_a_language_reports_na_not_an_error (__main__.AgentReadiness.test_typecheck_without_a_language_reports_na_not_an_error)
+No code language: the criterion is a real n/a with evidence, not an internal error. ... ok
 
 ----------------------------------------------------------------------
-Ran 21 tests in 3.168s
+Ran 28 tests in 6.773s
 
 OK
 ```
