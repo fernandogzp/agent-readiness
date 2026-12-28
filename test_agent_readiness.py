@@ -353,6 +353,59 @@ class AgentReadiness(unittest.TestCase):
         self.assertIn("Usage:", out)
         self.assertNotIn(Path(d).name, out)
 
+    def test_formatter_is_na_with_evidence_for_a_repo_without_a_language(self):
+        rep = report(self.repo({"README.md": "# notes\n", "notes.txt": "x\n"}))
+        f = next(c for c in rep["criteria"] if c["id"] == "formatter")
+        self.assertFalse(f["applicable"])
+        self.assertFalse(f["pass"])
+        self.assertEqual(f["evidence"], "n/a")
+
+    def test_a_prettier_config_passes_the_formatter_criterion(self):
+        files = {"package.json": '{"name": "demo"}\n',
+                 "index.js": "console.log('hi')\n",
+                 ".prettierrc": "{}\n"}
+        rep = report(self.repo(files))
+        f = next(c for c in rep["criteria"] if c["id"] == "formatter")
+        self.assertTrue(f["applicable"])
+        self.assertTrue(f["pass"])
+        self.assertEqual(f["evidence"], ".prettierrc")
+
+    def test_a_pyproject_formatter_section_passes_the_formatter_criterion(self):
+        files = {"pyproject.toml": "[project]\nname = 'demo'\n\n[tool.black]\nline-length = 100\n",
+                 "main.py": "print('hi')\n"}
+        rep = report(self.repo(files))
+        f = next(c for c in rep["criteria"] if c["id"] == "formatter")
+        self.assertTrue(f["applicable"])
+        self.assertTrue(f["pass"])
+        self.assertEqual(f["evidence"], "pyproject formatter")
+
+    def test_lint_is_na_with_evidence_for_a_repo_without_a_language(self):
+        rep = report(self.repo({"README.md": "# notes\n", "notes.txt": "x\n"}))
+        lint = next(c for c in rep["criteria"] if c["id"] == "lint")
+        self.assertFalse(lint["applicable"])
+        self.assertFalse(lint["pass"])
+        self.assertEqual(lint["evidence"], "n/a")
+
+    def test_a_single_linter_config_is_reported_as_lint_evidence(self):
+        files = {"pyproject.toml": "[project]\nname = 'demo'\n",
+                 "main.py": "print('hi')\n",
+                 ".flake8": "[flake8]\nmax-line-length = 100\n"}
+        rep = report(self.repo(files))
+        lint = next(c for c in rep["criteria"] if c["id"] == "lint")
+        self.assertTrue(lint["applicable"])
+        self.assertTrue(lint["pass"])
+        self.assertEqual(lint["evidence"], ".flake8")
+
+    def test_a_setup_cfg_flake8_section_passes_the_lint_criterion(self):
+        files = {"pyproject.toml": "[project]\nname = 'demo'\n",
+                 "main.py": "print('hi')\n",
+                 "setup.cfg": "[flake8]\nmax-line-length = 100\n"}
+        rep = report(self.repo(files))
+        lint = next(c for c in rep["criteria"] if c["id"] == "lint")
+        self.assertTrue(lint["applicable"])
+        self.assertTrue(lint["pass"])
+        self.assertEqual(lint["evidence"], "setup.cfg/tox.ini flake8")
+
 
 class FalseResults(unittest.TestCase):
     def criterion(self, files, cid):
