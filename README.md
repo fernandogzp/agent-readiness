@@ -124,6 +124,8 @@ spot of this tool, shown here on my own repositories: it knows a pytest-style la
 - Level 1 to 5. A level needs the overall score **and** the testing pillar to reach its gate:
   40 % for level 2, 60 % for level 3, 75 % for level 4, 90 % for level 5. Good documentation cannot buy a
   level that the tests have not earned.
+- A tracked `name.env` counts as a secret file unless every line in it is plainly a setting: empty, a number, a version,
+  yes or no, or one plain word, under a name that does not sound like a secret. What it does not understand, it reports.
 - The plain report lists every failed criterion. `--json` also ranks the three fixes that help an agent most.
 
 | Pillar | Criterion | What it looks for |

@@ -4,6 +4,7 @@
     python3 test_agent_readiness.py
 """
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -522,19 +523,43 @@ class FalseResults(unittest.TestCase):
             self.assertFalse(c["pass"], name)
 
     def test_an_env_file_that_holds_only_settings_is_not_a_tracked_secret(self):
-        for name, text in (("versions.env", "NODE_VERSION=20\n"), ("docker/default.env", "TOKEN=x\n"), ("config/common.env", "PORT=80\n")):
+        for name, text in (("versions.env", "NODE_VERSION=20\nPYTHON=3.12.1\nIMAGE_TAG='20-alpine'\n"), ("docker/default.env", "TOKEN=x\n"),
+                           ("config/common.env", "# local\nPORT=80\nexport DEBUG=true\n\nLOG_LEVEL=info\nBIND=0.0.0.0:80\n"),
+                           ("a.env", ""), ("b.env", "\n" * 5000), ("c.env", "API_TOKEN=\nPORT=80\n"), ("d.env", "# DB_PASS=x\n")):
             c = self.criterion({**BARE, name: text}, "no_tracked_secrets")
             self.assertTrue(c["pass"], (name, c["evidence"]))
-        for text in ("", "\n" * 5000, "API_TOKEN=\nPORT=80\n", "# DB_PASS=x\n", "KEYBOARD=us\nMONKEY=1\n", "HOMEPAGE=https://example.org/@me\n"):
-            c = self.criterion({**BARE, "config/common.env": text}, "no_tracked_secrets")
-            self.assertTrue(c["pass"], (text[:40], c["evidence"]))
 
-    def test_an_env_file_that_holds_a_secret_is_a_tracked_secret(self):
-        for text in ("PORT=80\nDB_PASSWORD=x\n", "export API_KEY='x'\n", "DATABASE_URL=postgres://app:pw@db.example.com/app\n",
-                     "REDIS_URL=redis://:pw@h:6379\n", "DB_PASS=x\n", "MYSQL_PWD=x\n", "AWS_ACCESS_KEY_ID=x\n", "STRIPE_KEY=x\n",
-                     "ENCRYPTION_KEY=x\n", "SMTP_CREDENTIALS=x\n", "SLACK_WEBHOOK_URL=x\n", "GITHUB_PAT=x\n", "TOKEN: x\n",
-                     "PORT=80\r\nTOKEN=x\r\n", "\ufeffTOKEN=x\n"):
-            self.assertFalse(self.criterion({**BARE, "prod.env": text}, "no_tracked_secrets")["pass"], text)
+    def test_an_env_file_with_anything_else_is_a_tracked_secret(self):
+        known = ("DB_PASSWORD=x", "export API_KEY='x'", "DATABASE_URL=postgres://app:pw@db.example.com/app", "REDIS_URL=redis://:pw@h:6379",
+                 "DB_PASS=x", "MYSQL_PWD=x", "AWS_ACCESS_KEY_ID=x", "STRIPE_KEY=x", "ENCRYPTION_KEY=x", "SMTP_CREDENTIALS=x", "SLACK_WEBHOOK_URL=x",
+                 "GITHUB_PAT=x", "TOKEN: x", "KEY_PASSPHRASE=x", "PRIVATE_PEM=x", "SENTRY_DSN=https://x@h/1", "DBPASS=x", "PASS=x", "db-password=x",
+                 "spring.datasource.password=x", 'DB_PASSWORD="#x"', "DB_PASSWORD=#x", "declare -x TOKEN=x", "BASIC_AUTH=admin:pw", "SESSION_SALT=x",
+                 "ConnectionStrings__Default=Server=db;User Id=sa;Password=x", "JDBC_URL=jdbc:postgresql://db/app?user=app&password=x",
+                 "AZURE_STORAGE=DefaultEndpointsProtocol=https;AccountKey=x", 'DOCKER={"auths":{}}', "PIN=1234", "SSH_KEY_BASE64=x")
+        never_heard_of = ("WHATEVER=Zq9Zq9Zq9Zq9Zq9Zq9Zq9", "OPENAI=sk-proj-x", "X=eyJhbGciOi", "THING=correct horse", "just a line", "A=1 B=2", "=x",
+                          "A='x", "LONG=" + "a" * 40, "\ufeffPORT=80")
+        for line in known + never_heard_of:
+            for text in (line + "\n", "PORT=80\r\n" + line + "\r\n"):
+                self.assertFalse(self.only_settings(text), text)
+        for line in known[:3] + never_heard_of[:2]:
+            self.assertFalse(self.criterion({**BARE, "prod.env": f"PORT=80\n{line}\n"}, "no_tracked_secrets")["pass"], line)
+
+    def only_settings(self, text):
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader("agent_readiness_under_test", str(SCRIPT))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(module)
+        return module.only_settings(text)
+
+    def test_a_public_certificate_is_not_a_secret_and_a_long_env_file_is_quick(self):
+        cert = "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n"
+        self.assertTrue(self.criterion({**BARE, "ca.pem": cert}, "no_tracked_secrets")["pass"])
+        path = make_repo({**BARE, "ca.pem": cert, "big.env": "token" * 39_000})
+        self.addCleanup(shutil.rmtree, path, True)
+        (Path(path) / "ca.pem").unlink()                                        # deleted here, still tracked, and public
+        c = next(c for c in report(path)["criteria"] if c["id"] == "no_tracked_secrets")
+        self.assertEqual(c["evidence"], "tracked: big.env")
 
     def test_an_env_file_that_cannot_be_judged_stays_a_tracked_secret(self):
         path = make_repo({**BARE, "prod.env": "PORT=80\n"})
@@ -546,6 +571,10 @@ class FalseResults(unittest.TestCase):
         self.assertFalse(flagged())
         for data in ("TOKEN=x\n".encode("utf-16"), b"PORT=80\n" * 40_000):    # another encoding; more than is read
             at.write_bytes(data)
+            self.assertTrue(flagged())
+        at.write_bytes(b"PORT=80\n")
+        if os.geteuid():                                                        # root reads everything
+            at.chmod(0)
             self.assertTrue(flagged())
         at.unlink()                                                             # deleted here, still tracked
         self.assertTrue(flagged())
