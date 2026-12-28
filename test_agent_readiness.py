@@ -314,5 +314,79 @@ class AgentReadiness(unittest.TestCase):
         self.assertEqual(tc["evidence"], "tsconfig")
 
 
+class FalseResults(unittest.TestCase):
+    def criterion(self, files, cid):
+        d = make_repo(files)
+        self.addCleanup(shutil.rmtree, d, True)
+        return {c["id"]: c for c in report(d)["criteria"]}[cid]
+
+    def test_a_gitignore_that_leaves_dot_env_tracked_does_not_cover_it(self):
+        for line in (".env.local", ".env.*", "!.env", ".env/", "*.env\n!.env"):
+            c = self.criterion({**BARE, ".gitignore": line + "\n*.pem\n"}, "gitignore_secrets")
+            self.assertFalse(c["pass"], line)
+
+    def test_a_gitignore_pattern_that_matches_dot_env_covers_it(self):
+        for line in (".env", "/.env", "**/.env", ".env*", "*.env", "*.env*", ".e*", ".env   ", ".env\r"):
+            c = self.criterion({**BARE, ".gitignore": line + "\n*.pem\n"}, "gitignore_secrets")
+            self.assertTrue(c["pass"], (line, c["evidence"]))
+
+    def test_an_env_file_with_a_name_before_the_dot_is_a_tracked_secret(self):
+        for name in ("prod.env", "deploy/production.env"):
+            c = self.criterion({**BARE, name: "TOKEN=x\n"}, "no_tracked_secrets")
+            self.assertFalse(c["pass"], name)
+
+    def test_an_example_env_file_is_not_a_tracked_secret(self):
+        for name in ("example.env", "sample.env", "prod.example.env", "env-template.env", ".env.example"):
+            c = self.criterion({**BARE, name: "TOKEN=\n"}, "no_tracked_secrets")
+            self.assertTrue(c["pass"], (name, c["evidence"]))
+
+    def ci(self, step):
+        return {**BARE, "pyproject.toml": "[project]\nname = 'demo'\n",
+                ".github/workflows/ci.yml": "on: push\njobs:\n  ci:\n    steps:\n" + step}
+
+    def test_a_comment_in_ci_runs_nothing(self):
+        step = ("      # TODO: add pytest, ruff and gitleaks\n"
+                "      - run: echo hi  # then pytest --cov and codeql\n")
+        for cid in ("ci_runs_tests", "ci_style", "coverage", "secret_scanning", "sast_ci"):
+            self.assertFalse(self.criterion(self.ci(step), cid)["pass"], cid)
+
+    def test_a_hash_inside_quotes_does_not_hide_the_command_after_it(self):
+        for step in ('      - run: echo "# tests" && pytest\n', "      - run: echo ' # ' && pytest\n",
+                     "      # it's the tests\n      - run: pytest\n",
+                     "      - run: echo ${#PATH} && pytest\n"):
+            self.assertTrue(self.criterion(self.ci(step), "ci_runs_tests")["pass"], step)
+
+    def test_a_strict_tsconfig_with_globs_in_it_is_strict(self):
+        text = ('{\n  // paths\n  "compilerOptions": {"paths": {"@/*": ["./src/*"]}, "strict": true},\n'
+                '  "include": ["**/*.ts"] /* all */\n}\n')
+        c = self.criterion({"tsconfig.json": text, "a.ts": "export const a = 1\n"}, "typecheck_strict")
+        self.assertTrue(c["pass"], c["evidence"])
+
+    def test_strict_or_checkjs_in_a_comment_does_not_count(self):
+        text = '{\n  // "strict": true,\n  /* "checkJs": true */\n  "compilerOptions": {}\n}\n'
+        self.assertFalse(self.criterion({"tsconfig.json": text}, "typecheck_strict")["pass"])
+        self.assertFalse(self.criterion({"jsconfig.json": text, "package.json": "{}\n"}, "typecheck")["pass"])
+
+    def test_the_config_of_another_language_does_not_pass_lint_or_formatter(self):
+        py = {"pyproject.toml": "[project]\nname = 'demo'\n"}
+        js = {"package.json": '{"name": "demo"}\n'}
+        for files in ({**py, ".prettierrc": "{}\\n", ".eslintrc": "{}\\n"},
+                      {**js, "ruff.toml": "line-length = 100\\n"}):
+            for cid in ("lint", "formatter"):
+                c = self.criterion(files, cid)
+                self.assertFalse(c["pass"], (sorted(files), cid, c["evidence"]))
+
+    def test_the_config_of_one_of_the_languages_passes(self):
+        files = {"pyproject.toml": "[project]\nname = 'demo'\n", "package.json": '{"name": "demo"}\n',
+                 ".prettierrc": "{}\n", ".eslintrc": "{}\n"}
+        for cid in ("lint", "formatter"):
+            self.assertTrue(self.criterion(files, cid)["pass"], cid)
+
+    def test_h_prints_the_usage(self):
+        rc, out = run("-h")
+        self.assertEqual(rc, 2)
+        self.assertIn("Usage:", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

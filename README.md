@@ -128,8 +128,8 @@ a pytest-style layout better than a plain `python3 test_x.py`.
 
 | Pillar | Criterion | What it looks for |
 |---|---|---|
-| style | `lint` | linter configured |
-| style | `formatter` | formatter configured |
+| style | `lint` | linter configured for one of the repository's languages |
+| style | `formatter` | formatter configured for one of the repository's languages |
 | style | `typecheck` | type checker configured |
 | style | `typecheck_strict` | type checker strict |
 | style | `hooks` | pre-commit/lefthook/husky |
@@ -151,7 +151,7 @@ a pytest-style layout better than a plain `python3 test_x.py`.
 | devenv | `env_example` | .env.example present |
 | devenv | `container_env` | docker-compose/devcontainer |
 | devenv | `setup_script` | setup script/target |
-| security | `gitignore_secrets` | .gitignore covers .env/keys |
+| security | `gitignore_secrets` | a .gitignore pattern matches `.env` itself, and keys or secrets |
 | security | `no_tracked_secrets` | no secret-bearing files tracked |
 | security | `secret_scanning` | secret scanning configured |
 | security | `dep_updates` | dependabot/renovate config |
@@ -203,9 +203,20 @@ test_the_level_needs_the_testing_pillar_too (__main__.AgentReadiness.test_the_le
 Good docs and style, but no tests, no test command and no CI: the overall score clears a gate, the level does not. ... ok
 test_typecheck_without_a_language_reports_na_not_an_error (__main__.AgentReadiness.test_typecheck_without_a_language_reports_na_not_an_error)
 No code language: the criterion is a real n/a with evidence, not an internal error. ... ok
+test_a_comment_in_ci_runs_nothing (__main__.FalseResults.test_a_comment_in_ci_runs_nothing) ... ok
+test_a_gitignore_pattern_that_matches_dot_env_covers_it (__main__.FalseResults.test_a_gitignore_pattern_that_matches_dot_env_covers_it) ... ok
+test_a_gitignore_that_leaves_dot_env_tracked_does_not_cover_it (__main__.FalseResults.test_a_gitignore_that_leaves_dot_env_tracked_does_not_cover_it) ... ok
+test_a_hash_inside_quotes_does_not_hide_the_command_after_it (__main__.FalseResults.test_a_hash_inside_quotes_does_not_hide_the_command_after_it) ... ok
+test_a_strict_tsconfig_with_globs_in_it_is_strict (__main__.FalseResults.test_a_strict_tsconfig_with_globs_in_it_is_strict) ... ok
+test_an_env_file_with_a_name_before_the_dot_is_a_tracked_secret (__main__.FalseResults.test_an_env_file_with_a_name_before_the_dot_is_a_tracked_secret) ... ok
+test_an_example_env_file_is_not_a_tracked_secret (__main__.FalseResults.test_an_example_env_file_is_not_a_tracked_secret) ... ok
+test_h_prints_the_usage (__main__.FalseResults.test_h_prints_the_usage) ... ok
+test_strict_or_checkjs_in_a_comment_does_not_count (__main__.FalseResults.test_strict_or_checkjs_in_a_comment_does_not_count) ... ok
+test_the_config_of_another_language_does_not_pass_lint_or_formatter (__main__.FalseResults.test_the_config_of_another_language_does_not_pass_lint_or_formatter) ... ok
+test_the_config_of_one_of_the_languages_passes (__main__.FalseResults.test_the_config_of_one_of_the_languages_passes) ... ok
 
 ----------------------------------------------------------------------
-Ran 28 tests in 6.773s
+Ran 39 tests in 208.479s
 
 OK
 ```
@@ -222,7 +233,8 @@ of README, and the testing pillar also counts the test command, CI and coverage.
 
 - **The thresholds are choices.** Three test files, 5 % of source files, 200 bytes of README, the level
   gates: I picked them. They are in the script, and you can change them.
-- **It reads names and text, not behaviour.** A linter config that nobody runs still passes.
+- **It reads names and text, not behaviour.** A linter config that nobody runs still passes. Comments in CI
+  files are not counted, but a step name that mentions a tool still is.
 - **Languages.** It knows Python, TypeScript, JavaScript, Go and Rust. A language counts only with three or
   more files of that kind, or a manifest near the root. A file with no extension counts as code when its first
   line is a shebang for `python`, `python3`, `pythonX.Y` or `node`, directly or through `/usr/bin/env` (with or

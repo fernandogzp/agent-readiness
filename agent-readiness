@@ -17,6 +17,7 @@ Scoring
   Level (1-5): highest L whose overall >= gate AND testing pillar >= gate:
       L2 40 %   L3 60 %   L4 75 %   L5 90 %      (otherwise L1)
 """
+import fnmatch
 import json
 import os
 import re
@@ -191,7 +192,7 @@ class Repo:
         t = ""
         for f in self.ci_files:
             t += self.read(f, 80_000) + "\n"
-        return t.lower()
+        return strip_comments(HASH_COMMENT, t).lower()  # a comment in CI runs nothing
 
     def is_test(self, f):
         b = os.path.basename(f).lower()
@@ -212,6 +213,15 @@ class Repo:
 NA = (False, False, "n/a")
 
 
+# a quoted string (group 1) or a comment; matching the string first keeps what looks like a comment inside it
+JSONC_COMMENT = re.compile(r'("(?:\\.|[^"\\\n])*")|//[^\n]*|/\*.*?\*/', re.S)
+HASH_COMMENT = re.compile(r"""((?<!\w)(?:"(?:\\.|[^"\\\n])*"|'[^'\n]*'))|(?<!\S)#[^\n]*""")
+
+
+def strip_comments(rx, text):
+    return rx.sub(lambda m: m.group(1) or "", text)
+
+
 def ok(ev=""):
     return (True, True, ev)
 
@@ -220,20 +230,36 @@ def no(ev=""):
     return (True, False, ev)
 
 
+# which languages a tool's config file says something about
+TOOL_LANGS = [(re.compile(rx, re.I), langs) for rx, langs in (
+    (r"^(\.eslintrc|eslint\.config\.|biome\.|\.oxlintrc|deno\.|\.prettierrc|prettier\.config\.|dprint\.|\.clang-format)",
+     {"ts", "js"}),
+    (r"^(\.?ruff\.toml|\.flake8|\.?pylintrc)$", {"py"}),
+    (r"^\.golangci\.", {"go"}),
+    (r"^(clippy\.toml|\.?rustfmt\.toml)$", {"rs"}))]
+
+
+def for_lang(r, files):
+    """The files whose tool works on one of the repo's languages."""
+    return [f for f in files
+            if any(rx.match(os.path.basename(f)) and langs & r.lang for rx, langs in TOOL_LANGS)]
+
+
 def c_lint(r):
     L = r.lang
     if not L & {"ts", "js", "py", "go", "rs"}:
         return NA
     hits = r.glob_base(r"^(\.eslintrc(\..+)?|eslint\.config\.[cm]?[jt]s|biome\.jsonc?|\.ruff\.toml|ruff\.toml|"
                        r"\.flake8|\.pylintrc|pylintrc|\.golangci\.ya?ml|clippy\.toml|\.oxlintrc\.json|deno\.jsonc?)$")
+    hits = for_lang(r, hits)
     if hits:
         return ok(hits[0])
-    if re.search(r"^\[tool\.(ruff|pylint|flake8)", r.pyproject_text(), re.M):
+    if "py" in L and re.search(r"^\[tool\.(ruff|pylint|flake8)", r.pyproject_text(), re.M):
         return ok("pyproject [tool.ruff/pylint]")
-    if re.search(r"^\[(flake8|pylint)", r.cfg_text("setup.cfg", "tox.ini"), re.M):
+    if "py" in L and re.search(r"^\[(flake8|pylint)", r.cfg_text("setup.cfg", "tox.ini"), re.M):
         return ok("setup.cfg/tox.ini flake8")
     for f, p in r.pkg():
-        if "eslintConfig" in p:
+        if L & {"ts", "js"} and "eslintConfig" in p:
             return ok(f + " eslintConfig")
     if L == {"rs"}:
         return ok("cargo clippy is built in")
@@ -246,12 +272,13 @@ def c_format(r):
         return NA
     hits = r.glob_base(r"^(\.prettierrc(\..+)?|prettier\.config\.[cm]?[jt]s|biome\.jsonc?|dprint\.json|"
                        r"rustfmt\.toml|\.rustfmt\.toml|\.clang-format|\.ruff\.toml|ruff\.toml)$")
+    hits = for_lang(r, hits)
     if hits:
         return ok(hits[0])
-    if re.search(r"^\[tool\.(black|ruff|yapf|isort)", r.pyproject_text(), re.M):
+    if "py" in L and re.search(r"^\[tool\.(black|ruff|yapf|isort)", r.pyproject_text(), re.M):
         return ok("pyproject formatter")
     for f, p in r.pkg():
-        if "prettier" in p:
+        if L & {"ts", "js"} and "prettier" in p:
             return ok(f + " prettier key")
     if L <= {"go", "rs"}:
         return ok("gofmt/rustfmt are the language standard")
@@ -269,7 +296,7 @@ def c_typecheck(r):
         else:
             return no("ts files but no tsconfig.json")
     if "js" in L and "ts" not in L:
-        if any(re.search(r'"checkJs"\s*:\s*true', r.read(f)) for f in r.named("jsconfig.json", "tsconfig.json")):
+        if any(re.search(r'"checkJs"\s*:\s*true', strip_comments(JSONC_COMMENT, r.read(f))) for f in r.named("jsconfig.json", "tsconfig.json")):
             ev.append("checkJs")
         else:
             return no("plain JS without checkJs/tsconfig")
@@ -295,7 +322,7 @@ def c_typecheck_strict(r):
         found = False
         for f in (r.named("tsconfig.json", "tsconfig.base.json", "tsconfig.app.json")
                   + r.glob_base(r"^tsconfig\..*\.json$")):
-            t = re.sub(r"/\*.*?\*/|//[^\n]*", "", r.read(f), flags=re.S)
+            t = strip_comments(JSONC_COMMENT, r.read(f))
             if re.search(r'"strict"\s*:\s*true', t) or re.search(r'"extends"\s*:\s*"[^"]*strict', t):
                 found = True
                 ev.append(f + " strict")
@@ -567,11 +594,27 @@ def c_setup(r):
     return no()
 
 
+def ignores(text, name):
+    """Do these .gitignore lines ignore a file called `name` beside them? The last pattern that matches wins."""
+    ignored = False
+    for line in text.split("\n"):
+        pattern = line.rstrip()
+        negated = pattern.startswith("!")
+        pattern = pattern[1:] if negated else pattern
+        if pattern.startswith("**/"):
+            pattern = pattern[3:]
+        elif pattern.startswith("/"):
+            pattern = pattern[1:]
+        if pattern and not pattern.startswith("#") and "/" not in pattern and fnmatch.fnmatchcase(name, pattern):
+            ignored = not negated
+    return ignored
+
+
 def c_gitignore(r):
     txt = "\n".join(r.read(f) for f in r.named(".gitignore"))
     if not txt.strip():
         return no("no .gitignore")
-    env = re.search(r"^/?(\*\*/)?\.env(\*|\.\*|\.local)?\s*$|^\*\.env\s*$|^/?\.env\*", txt, re.M)
+    env = any(ignores(r.read(f), ".env") for f in r.named(".gitignore"))
     key = re.search(r"^\*?\*?/?\*\.(pem|key|p12|pfx)\s*$|^/?secrets?/?\s*$|^id_rsa", txt, re.M)
     miss = [n for n, v in ((".env", env), ("*.pem/*.key/secrets", key)) if not v]
     return ok(".env + keys ignored") if not miss else no("not ignored: " + ", ".join(miss))
@@ -579,13 +622,15 @@ def c_gitignore(r):
 
 SECRET_NAME = re.compile(r"(^|/)(\.env(\.(?!example|sample|template|dist|defaults)[^/]*)?|"
                          r"[^/]*\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|ed25519|ecdsa|dsa)|credentials\.json|"
-                         r"secrets?\.(json|ya?ml|env)|service[-_]account[^/]*\.json)$", re.I)
+                         r"secrets?\.(json|ya?ml|env)|service[-_]account[^/]*\.json|[^/]+\.env)$", re.I)
+EXAMPLE_ENV = re.compile(r"(^|[/._-])(example|sample|template|dist|defaults)\.env$", re.I)
 
 
 def tracked_secrets(r):
     out = []
     for f in r.files:
-        if not SECRET_NAME.search(f) or FIXTURE.search(f.lower()) or f.lower().endswith((".pub", ".example", ".sample")):
+        if (not SECRET_NAME.search(f) or EXAMPLE_ENV.search(f) or FIXTURE.search(f.lower())
+                or f.lower().endswith((".pub", ".example", ".sample"))):
             continue
         if f.lower().endswith((".pem", ".key")):
             # a .pem/.key holding only certificates (no private key block) is public material
@@ -606,7 +651,7 @@ def c_secret_scan(r):
     if r.named(".gitleaks.toml", "gitleaks.toml", ".gitleaksignore", ".secrets.baseline", ".trufflehogignore",
                ".trufflehog.yml"):
         return ok("scanner config")
-    blob = r.ci_text + "\n" + r.cfg_text(".pre-commit-config.yaml")
+    blob = r.ci_text + "\n" + strip_comments(HASH_COMMENT, r.cfg_text(".pre-commit-config.yaml"))
     if re.search(r"gitleaks|trufflehog|detect-secrets|secret-scan|ggshield|git-secrets", blob, re.I):
         return ok("scanner in CI/pre-commit")
     return no()
@@ -776,9 +821,9 @@ def fmt(v):
 
 
 def main(argv):
-    flags = [a for a in argv if a.startswith("--")]
-    paths = [a for a in argv if not a.startswith("--")]
-    if not paths or "--help" in flags:
+    flags = [a for a in argv if a.startswith("--") or a == "-h"]
+    paths = [a for a in argv if a not in flags]
+    if not paths or "--help" in flags or "-h" in flags:
         print(__doc__)
         return 2
     res = [score(p) for p in paths]
