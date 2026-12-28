@@ -406,6 +406,54 @@ class AgentReadiness(unittest.TestCase):
         self.assertTrue(lint["pass"])
         self.assertEqual(lint["evidence"], "setup.cfg/tox.ini flake8")
 
+    def test_tests_substantial_is_na_without_a_language(self):
+        rep = report(self.repo({"README.md": "# notes\n", "notes.txt": "x\n"}))
+        sub = next(c for c in rep["criteria"] if c["id"] == "tests_substantial")
+        self.assertFalse(sub["applicable"])
+        self.assertFalse(sub["pass"])
+        self.assertEqual(sub["evidence"], "n/a")
+
+    def test_tests_substantial_is_na_when_there_are_no_source_files(self):
+        files = {"pyproject.toml": "[project]\nname = 'demo'\n",
+                 **{f"tests/test_{i}.py": "def test_i():\n    assert True\n" for i in range(5)}}
+        rep = report(self.repo(files))
+        sub = next(c for c in rep["criteria"] if c["id"] == "tests_substantial")
+        self.assertFalse(sub["applicable"])
+        self.assertFalse(sub["pass"])
+        self.assertEqual(sub["evidence"], "n/a")
+
+    def test_tests_substantial_scores_with_a_single_source_file(self):
+        files = {"pyproject.toml": "[project]\nname = 'demo'\n",
+                 "main.py": "print('hi')\n",
+                 **{f"tests/test_{i}.py": "def test_i():\n    assert True\n" for i in range(5)}}
+        rep = report(self.repo(files))
+        sub = next(c for c in rep["criteria"] if c["id"] == "tests_substantial")
+        self.assertTrue(sub["applicable"])
+        self.assertTrue(sub["pass"])
+        self.assertEqual(sub["evidence"], "5/1 = 500%")
+
+    def test_agent_doc_substance_fails_with_no_agent_doc_when_none_exists(self):
+        """Without an agent doc the criterion is a real failure, not an internal error."""
+        rep = report(self.repo(BARE))
+        sub = next(c for c in rep["criteria"] if c["id"] == "agent_doc_substance")
+        self.assertTrue(sub["applicable"])
+        self.assertFalse(sub["pass"])
+        self.assertEqual(sub["evidence"], "no agent doc")
+
+    def test_agent_doc_substance_needs_both_enough_size_and_commands(self):
+        """A short doc with a command, or a long doc without one, does not pass substance."""
+        short = "# Agents\n\nRun pytest.\n"
+        rep = report(self.repo({**BARE, "AGENTS.md": short}))
+        sub = next(c for c in rep["criteria"] if c["id"] == "agent_doc_substance")
+        self.assertFalse(sub["pass"])
+        self.assertEqual(sub["evidence"], f"AGENTS.md {len(short)}B, too short (< 500B)")
+
+        long_no_cmd = "# Agents\n\n" + "Detail.\n" * 80
+        rep = report(self.repo({**BARE, "AGENTS.md": long_no_cmd}))
+        sub = next(c for c in rep["criteria"] if c["id"] == "agent_doc_substance")
+        self.assertFalse(sub["pass"])
+        self.assertEqual(sub["evidence"], f"AGENTS.md {len(long_no_cmd)}B, no run/test/lint commands")
+
 
 class FalseResults(unittest.TestCase):
     def criterion(self, files, cid):
