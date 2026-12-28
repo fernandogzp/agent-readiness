@@ -4,7 +4,6 @@
     python3 test_agent_readiness.py
 """
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -522,69 +521,28 @@ class FalseResults(unittest.TestCase):
             c = self.criterion({**BARE, name: "TOKEN=x\n"}, "no_tracked_secrets")
             self.assertFalse(c["pass"], name)
 
-    def test_an_env_file_that_holds_only_settings_is_not_a_tracked_secret(self):
-        for name, text in (("versions.env", "NODE_VERSION=20\nPYTHON=3.12.1\nIMAGE_TAG='20-alpine'\n"), ("docker/default.env", "TOKEN=x\n"),
-                           ("config/common.env", "# local\nPORT=80\nexport DEBUG=true\n\nLOG_LEVEL=info\nBIND=0.0.0.0:80\n"),
-                           ("a.env", ""), ("b.env", "\n" * 5000), ("c.env", "API_TOKEN=\nPORT=80\n"), ("d.env", "# DB_PASS=x\n")):
+    def test_a_name_env_is_reported_by_its_name_and_the_report_says_so(self):
+        for name, text in (("prod.env", "TOKEN=x\n"), ("versions.env", "NODE_VERSION=20\n"), ("config/common.env", "")):
             c = self.criterion({**BARE, name: text}, "no_tracked_secrets")
-            self.assertTrue(c["pass"], (name, c["evidence"]))
+            self.assertEqual((c["pass"], c["evidence"]), (False, f"tracked: {name} (a name.env is judged by its name, it was not read)"))
+        for name in (".env", ".env.local", "secrets.env", "id_rsa"):
+            c = self.criterion({**BARE, name: "x\n"}, "no_tracked_secrets")
+            self.assertEqual((c["pass"], c["evidence"]), (False, f"tracked: {name}"))
 
-    def test_an_env_file_with_anything_else_is_a_tracked_secret(self):
-        known = ("DB_PASSWORD=x", "export API_KEY='x'", "DATABASE_URL=postgres://app:pw@db.example.com/app", "REDIS_URL=redis://:pw@h:6379",
-                 "DB_PASS=x", "MYSQL_PWD=x", "AWS_ACCESS_KEY_ID=x", "STRIPE_KEY=x", "ENCRYPTION_KEY=x", "SMTP_CREDENTIALS=x", "SLACK_WEBHOOK_URL=x",
-                 "GITHUB_PAT=x", "TOKEN: x", "KEY_PASSPHRASE=x", "PRIVATE_PEM=x", "SENTRY_DSN=https://x@h/1", "DBPASS=x", "PASS=x", "db-password=x",
-                 "spring.datasource.password=x", 'DB_PASSWORD="#x"', "DB_PASSWORD=#x", "declare -x TOKEN=x", "BASIC_AUTH=admin:pw", "SESSION_SALT=x",
-                 "ConnectionStrings__Default=Server=db;User Id=sa;Password=x", "JDBC_URL=jdbc:postgresql://db/app?user=app&password=x",
-                 "AZURE_STORAGE=DefaultEndpointsProtocol=https;AccountKey=x", 'DOCKER={"auths":{}}', "PIN=1234", "SSH_KEY_BASE64=x")
-        never_heard_of = ("WHATEVER=Zq9Zq9Zq9Zq9Zq9Zq9Zq9", "OPENAI=sk-proj-x", "X=eyJhbGciOi", "THING=correct horse", "just a line", "A=1 B=2", "=x",
-                          "A='x", "LONG=" + "a" * 40, "\ufeffPORT=80")
-        for line in known + never_heard_of:
-            for text in (line + "\n", "PORT=80\r\n" + line + "\r\n"):
-                self.assertFalse(self.only_settings(text), text)
-        for line in known[:3] + never_heard_of[:2]:
-            self.assertFalse(self.criterion({**BARE, "prod.env": f"PORT=80\n{line}\n"}, "no_tracked_secrets")["pass"], line)
+    def test_a_sure_secret_is_not_pushed_out_of_the_list(self):
+        files = {**BARE, **{f"{c}.env": "A=1\n" for c in "abcde"}, "z/id_rsa": "x\n"}
+        evidence = self.criterion(files, "no_tracked_secrets")["evidence"]
+        self.assertTrue(evidence.startswith("tracked: z/id_rsa, a.env, b.env, c.env (+2)"), evidence)
 
-    def only_settings(self, text):
-        import importlib.machinery
-        import importlib.util
-        loader = importlib.machinery.SourceFileLoader("agent_readiness_under_test", str(SCRIPT))
-        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
-        loader.exec_module(module)
-        return module.only_settings(text)
-
-    def test_a_public_certificate_is_not_a_secret_and_a_long_env_file_is_quick(self):
-        cert = "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n"
-        self.assertTrue(self.criterion({**BARE, "ca.pem": cert}, "no_tracked_secrets")["pass"])
-        path = make_repo({**BARE, "ca.pem": cert, "big.env": "token" * 39_000})
+    def test_a_public_certificate_is_not_a_secret_also_when_it_is_deleted_on_disk(self):
+        path = make_repo({**BARE, "ca.pem": "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n"})
         self.addCleanup(shutil.rmtree, path, True)
-        (Path(path) / "ca.pem").unlink()                                        # deleted here, still tracked, and public
-        c = next(c for c in report(path)["criteria"] if c["id"] == "no_tracked_secrets")
-        self.assertEqual(c["evidence"], "tracked: big.env")
-
-    def test_an_env_file_that_cannot_be_judged_stays_a_tracked_secret(self):
-        path = make_repo({**BARE, "prod.env": "PORT=80\n"})
-        self.addCleanup(shutil.rmtree, path, True)
-        at = Path(path) / "prod.env"
-
-        def flagged():
-            return not next(c for c in report(path)["criteria"] if c["id"] == "no_tracked_secrets")["pass"]
-        self.assertFalse(flagged())
-        for data in ("TOKEN=x\n".encode("utf-16"), b"PORT=80\n" * 40_000):    # another encoding; more than is read
-            at.write_bytes(data)
-            self.assertTrue(flagged())
-        at.write_bytes(b"PORT=80\n")
-        if os.geteuid():                                                        # root reads everything
-            at.chmod(0)
-            self.assertTrue(flagged())
-        at.unlink()                                                             # deleted here, still tracked
-        self.assertTrue(flagged())
-
-    def test_a_file_named_secrets_is_a_tracked_secret_whatever_it_holds(self):
-        for name in ("secrets.env", "secret.env", "deploy/secrets.env"):
-            self.assertFalse(self.criterion({**BARE, name: "PORT=1\n"}, "no_tracked_secrets")["pass"], name)
+        for _ in range(2):
+            self.assertTrue(next(c for c in report(path)["criteria"] if c["id"] == "no_tracked_secrets")["pass"])
+            (Path(path) / "ca.pem").unlink(missing_ok=True)
 
     def test_an_example_env_file_is_not_a_tracked_secret(self):
-        for name in ("example.env", "sample.env", "prod.example.env", "env-template.env", ".env.example"):
+        for name in ("example.env", "sample.env", "prod.example.env", "env-template.env", ".env.example", "docker/default.env", "versions.defaults.env"):
             c = self.criterion({**BARE, name: "TOKEN=\n"}, "no_tracked_secrets")
             self.assertTrue(c["pass"], (name, c["evidence"]))
 

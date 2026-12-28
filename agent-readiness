@@ -624,30 +624,9 @@ SECRET_NAME = re.compile(r"(^|/)(\.env(\.(?!example|sample|template|dist|default
                          r"[^/]*\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|ed25519|ecdsa|dsa)|credentials\.json|"
                          r"secrets?\.(json|ya?ml|env)|service[-_]account[^/]*\.json|[^/]+\.env)$", re.I)
 EXAMPLE_ENV = re.compile(r"(^|[/._-])(example|sample|template|dist|defaults?)\.env$", re.I)
-# versions.env, common.env: settings or secrets, only the content tells. No list of secret names is ever complete, so the
-# question is the other way round: such a file is cleared only when every line is plainly a setting.
-PLAIN_ENV = re.compile(r"(^|/)(?!secrets?\.)[^/]+\.env$", re.I)
-SETTING = re.compile(r"(?:export[ \t]+)?([A-Za-z_]\w{0,80})[ \t]*=[ \t]*([\"']?)([^\"'\s]{0,24})\2")
-SECRET_WORD = re.compile(r"secret|token|pass|pwd|key|cred|auth|private|salt|dsn|webhook|jwt|cert|sign|hash|pin(_|$)|(^|_)(pat|sk|pw)(_|$)", re.I)
-# nothing, a number, a version or image tag, an address with a port, a yes or no, one plain word
-PLAIN_VALUE = re.compile(r"|v?\d{1,6}([.:-][a-z0-9]{1,10}){0,5}|[a-z]{1,16}|TRUE|FALSE|YES|NO|ON|OFF|True|False")
-
-
-def only_settings(text):
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        m = SETTING.fullmatch(line)
-        if not m or not PLAIN_VALUE.fullmatch(m[3]) or (m[3] and SECRET_WORD.search(m[1])):
-            return False
-    return True
-
-
-def cleared(r, f):
-    """Only settings, and all of it read. One that is deleted on disk, unreadable, or longer than what is read stays reported."""
-    p = os.path.join(r.path, f)
-    return os.path.isfile(p) and os.access(p, os.R_OK) and os.path.getsize(p) <= MAXREAD and only_settings(r.read(f))
+# prod.env, common.env: secrets or plain settings, only its content tells, and no reading of it is sure. Such a file is
+# reported by its name, and the report says that it was not read.
+BY_NAME_ONLY = re.compile(r"(^|/)(?!secrets?\.)[^/]+\.env$", re.I)
 
 
 def tracked_secrets(r):
@@ -660,17 +639,16 @@ def tracked_secrets(r):
             # a .pem/.key holding only certificates (no private key block) is public material
             if "PRIVATE KEY" not in r.read(f, 8000):
                 continue
-        if PLAIN_ENV.search(f) and cleared(r, f):
-            continue
         out.append(f)
-    return out
+    return sorted(out, key=lambda f: bool(BY_NAME_ONLY.search(f)))  # the sure ones first: the list is cut at four
 
 
 def c_no_secret_files(r):
     bad = tracked_secrets(r)
     if not bad:
         return ok("none tracked")
-    return no("tracked: " + ", ".join(bad[:4]) + (f" (+{len(bad) - 4})" if len(bad) > 4 else ""))
+    note = " (a name.env is judged by its name, it was not read)" if any(BY_NAME_ONLY.search(f) for f in bad) else ""
+    return no("tracked: " + ", ".join(bad[:4]) + (f" (+{len(bad) - 4})" if len(bad) > 4 else "") + note)
 
 
 def c_secret_scan(r):
