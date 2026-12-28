@@ -231,11 +231,12 @@ test_a_file_named_secrets_is_a_tracked_secret_whatever_it_holds (__main__.FalseR
 test_a_gitignore_pattern_that_matches_dot_env_covers_it (__main__.FalseResults.test_a_gitignore_pattern_that_matches_dot_env_covers_it) ... ok
 test_a_gitignore_that_leaves_dot_env_tracked_does_not_cover_it (__main__.FalseResults.test_a_gitignore_that_leaves_dot_env_tracked_does_not_cover_it) ... ok
 test_a_hash_inside_quotes_does_not_hide_the_command_after_it (__main__.FalseResults.test_a_hash_inside_quotes_does_not_hide_the_command_after_it) ... ok
+test_a_public_certificate_is_not_a_secret_and_a_long_env_file_is_quick (__main__.FalseResults.test_a_public_certificate_is_not_a_secret_and_a_long_env_file_is_quick) ... ok
 test_a_strict_tsconfig_with_globs_in_it_is_strict (__main__.FalseResults.test_a_strict_tsconfig_with_globs_in_it_is_strict) ... ok
 test_an_env_file_that_cannot_be_judged_stays_a_tracked_secret (__main__.FalseResults.test_an_env_file_that_cannot_be_judged_stays_a_tracked_secret) ... ok
-test_an_env_file_that_holds_a_secret_is_a_tracked_secret (__main__.FalseResults.test_an_env_file_that_holds_a_secret_is_a_tracked_secret) ... ok
 test_an_env_file_that_holds_only_settings_is_not_a_tracked_secret (__main__.FalseResults.test_an_env_file_that_holds_only_settings_is_not_a_tracked_secret) ... ok
 test_an_env_file_with_a_name_before_the_dot_is_a_tracked_secret (__main__.FalseResults.test_an_env_file_with_a_name_before_the_dot_is_a_tracked_secret) ... ok
+test_an_env_file_with_anything_else_is_a_tracked_secret (__main__.FalseResults.test_an_env_file_with_anything_else_is_a_tracked_secret) ... ok
 test_an_example_env_file_is_not_a_tracked_secret (__main__.FalseResults.test_an_example_env_file_is_not_a_tracked_secret) ... ok
 test_h_prints_the_usage (__main__.FalseResults.test_h_prints_the_usage) ... ok
 test_strict_or_checkjs_in_a_comment_does_not_count (__main__.FalseResults.test_strict_or_checkjs_in_a_comment_does_not_count) ... ok
@@ -246,7 +247,7 @@ test_formatter_fix_omits_ts_hint_for_a_python_repo (__main__.LangFix.test_format
 test_lint_fix_omits_go_hint_for_a_python_and_rust_repo (__main__.LangFix.test_lint_fix_omits_go_hint_for_a_python_and_rust_repo) ... ok
 
 ----------------------------------------------------------------------
-Ran 63 tests in 19.363s
+Ran 64 tests in 28.820s
 
 OK
 ```
