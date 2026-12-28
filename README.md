@@ -175,21 +175,38 @@ test_a_directory_that_is_not_a_repository_is_refused (__main__.AgentReadiness.te
 test_a_helper_script_does_not_add_a_language_to_a_repository_that_has_one (__main__.AgentReadiness.test_a_helper_script_does_not_add_a_language_to_a_repository_that_has_one) ... ok
 test_a_makefile_test_target_declares_the_test_command (__main__.AgentReadiness.test_a_makefile_test_target_declares_the_test_command) ... ok
 test_a_missing_ci_config_hides_its_dependent_failures_from_top_fixes (__main__.AgentReadiness.test_a_missing_ci_config_hides_its_dependent_failures_from_top_fixes) ... ok
+test_a_passing_criterion_has_no_fix (__main__.AgentReadiness.test_a_passing_criterion_has_no_fix) ... ok
 test_a_placeholder_npm_test_script_does_not_declare_a_test_command (__main__.AgentReadiness.test_a_placeholder_npm_test_script_does_not_declare_a_test_command) ... ok
 test_a_prepared_repository_scores_higher_and_passes_testing (__main__.AgentReadiness.test_a_prepared_repository_scores_higher_and_passes_testing) ... ok
+test_a_prettier_config_passes_the_formatter_criterion (__main__.AgentReadiness.test_a_prettier_config_passes_the_formatter_criterion) ... ok
+test_a_pyproject_formatter_section_passes_the_formatter_criterion (__main__.AgentReadiness.test_a_pyproject_formatter_section_passes_the_formatter_criterion) ... ok
 test_a_readme_of_exactly_200_bytes_passes (__main__.AgentReadiness.test_a_readme_of_exactly_200_bytes_passes) ... ok
 test_a_repository_without_a_readme_fails_the_readme_criterion (__main__.AgentReadiness.test_a_repository_without_a_readme_fails_the_readme_criterion) ... ok
+test_a_setup_cfg_flake8_section_passes_the_lint_criterion (__main__.AgentReadiness.test_a_setup_cfg_flake8_section_passes_the_lint_criterion) ... ok
 test_a_shebang_that_names_no_known_language_gives_none (__main__.AgentReadiness.test_a_shebang_that_names_no_known_language_gives_none) ... ok
+test_a_single_linter_config_is_reported_as_lint_evidence (__main__.AgentReadiness.test_a_single_linter_config_is_reported_as_lint_evidence) ... ok
 test_a_tracked_env_file_fails_the_secret_check (__main__.AgentReadiness.test_a_tracked_env_file_fails_the_secret_check) ... ok
 test_a_tsconfig_covers_js_files_beside_ts_without_checkjs (__main__.AgentReadiness.test_a_tsconfig_covers_js_files_beside_ts_without_checkjs)
 js next to ts is checked through the tsconfig; no checkJs key is needed then. ... ok
 test_a_versioned_dockerfile_declares_a_build_entry (__main__.AgentReadiness.test_a_versioned_dockerfile_declares_a_build_entry) ... ok
+test_agent_doc_substance_fails_with_no_agent_doc_when_none_exists (__main__.AgentReadiness.test_agent_doc_substance_fails_with_no_agent_doc_when_none_exists)
+Without an agent doc the criterion is a real failure, not an internal error. ... ok
+test_agent_doc_substance_needs_both_enough_size_and_commands (__main__.AgentReadiness.test_agent_doc_substance_needs_both_enough_size_and_commands)
+A short doc with a command, or a long doc without one, does not pass substance. ... ok
 test_an_extensionless_script_with_a_shebang_gives_its_language (__main__.AgentReadiness.test_an_extensionless_script_with_a_shebang_gives_its_language)
 A tool that is one script with no extension, like ci-fast, is still Python. ... ok
 test_build_is_not_applicable_without_a_language_or_build_file (__main__.AgentReadiness.test_build_is_not_applicable_without_a_language_or_build_file) ... ok
 test_every_failed_criterion_comes_with_a_fix (__main__.AgentReadiness.test_every_failed_criterion_comes_with_a_fix) ... ok
+test_formatter_is_na_with_evidence_for_a_repo_without_a_language (__main__.AgentReadiness.test_formatter_is_na_with_evidence_for_a_repo_without_a_language) ... ok
+test_help_flag_next_to_a_path_prints_usage_and_scores_nothing (__main__.AgentReadiness.test_help_flag_next_to_a_path_prints_usage_and_scores_nothing)
+--help takes precedence over a path argument: nothing is scored. ... ok
 test_it_never_runs_the_repository (__main__.AgentReadiness.test_it_never_runs_the_repository) ... ok
+test_lint_is_na_with_evidence_for_a_repo_without_a_language (__main__.AgentReadiness.test_lint_is_na_with_evidence_for_a_repo_without_a_language) ... ok
+test_markdown_separator_has_a_cell_for_every_column (__main__.AgentReadiness.test_markdown_separator_has_a_cell_for_every_column) ... ok
+test_markdown_shows_langs_or_a_dash_and_the_test_file_count (__main__.AgentReadiness.test_markdown_shows_langs_or_a_dash_and_the_test_file_count) ... ok
 test_markdown_table_has_one_row_per_repository (__main__.AgentReadiness.test_markdown_table_has_one_row_per_repository) ... ok
+test_no_arguments_prints_usage_and_exits_two (__main__.AgentReadiness.test_no_arguments_prints_usage_and_exits_two)
+A repository is required: with none on the command line, print usage and exit 2. ... ok
 test_only_files_without_an_extension_are_read_for_a_shebang (__main__.AgentReadiness.test_only_files_without_an_extension_are_read_for_a_shebang) ... ok
 test_pillar_scores_are_percentages_out_of_100 (__main__.AgentReadiness.test_pillar_scores_are_percentages_out_of_100) ... ok
 test_plain_js_with_checkjs_passes_typecheck (__main__.AgentReadiness.test_plain_js_with_checkjs_passes_typecheck)
@@ -197,10 +214,14 @@ A JS-only repo is checked through jsconfig.json's checkJs. ... ok
 test_plain_js_without_checkjs_fails_typecheck_for_that_reason (__main__.AgentReadiness.test_plain_js_without_checkjs_fails_typecheck_for_that_reason) ... ok
 test_pyproject_scripts_declare_a_build_entry (__main__.AgentReadiness.test_pyproject_scripts_declare_a_build_entry) ... ok
 test_test_command_is_not_applicable_without_a_language (__main__.AgentReadiness.test_test_command_is_not_applicable_without_a_language) ... ok
+test_tests_substantial_is_na_when_there_are_no_source_files (__main__.AgentReadiness.test_tests_substantial_is_na_when_there_are_no_source_files) ... ok
+test_tests_substantial_is_na_without_a_language (__main__.AgentReadiness.test_tests_substantial_is_na_without_a_language) ... ok
+test_tests_substantial_scores_with_a_single_source_file (__main__.AgentReadiness.test_tests_substantial_scores_with_a_single_source_file) ... ok
 test_the_level_gate_is_inclusive_at_exactly_the_threshold (__main__.AgentReadiness.test_the_level_gate_is_inclusive_at_exactly_the_threshold)
 Overall exactly 40 with testing above the gate is level 2, not level 1. ... ok
 test_the_level_needs_the_testing_pillar_too (__main__.AgentReadiness.test_the_level_needs_the_testing_pillar_too)
 Good docs and style, but no tests, no test command and no CI: the overall score clears a gate, the level does not. ... ok
+test_top_fixes_drop_tests_substantial_when_tests_exist_fails (__main__.AgentReadiness.test_top_fixes_drop_tests_substantial_when_tests_exist_fails) ... ok
 test_typecheck_without_a_language_reports_na_not_an_error (__main__.AgentReadiness.test_typecheck_without_a_language_reports_na_not_an_error)
 No code language: the criterion is a real n/a with evidence, not an internal error. ... ok
 test_a_comment_in_ci_runs_nothing (__main__.FalseResults.test_a_comment_in_ci_runs_nothing) ... ok
@@ -208,15 +229,19 @@ test_a_gitignore_pattern_that_matches_dot_env_covers_it (__main__.FalseResults.t
 test_a_gitignore_that_leaves_dot_env_tracked_does_not_cover_it (__main__.FalseResults.test_a_gitignore_that_leaves_dot_env_tracked_does_not_cover_it) ... ok
 test_a_hash_inside_quotes_does_not_hide_the_command_after_it (__main__.FalseResults.test_a_hash_inside_quotes_does_not_hide_the_command_after_it) ... ok
 test_a_strict_tsconfig_with_globs_in_it_is_strict (__main__.FalseResults.test_a_strict_tsconfig_with_globs_in_it_is_strict) ... ok
+test_an_env_file_that_holds_only_settings_is_not_a_tracked_secret (__main__.FalseResults.test_an_env_file_that_holds_only_settings_is_not_a_tracked_secret) ... ok
 test_an_env_file_with_a_name_before_the_dot_is_a_tracked_secret (__main__.FalseResults.test_an_env_file_with_a_name_before_the_dot_is_a_tracked_secret) ... ok
 test_an_example_env_file_is_not_a_tracked_secret (__main__.FalseResults.test_an_example_env_file_is_not_a_tracked_secret) ... ok
 test_h_prints_the_usage (__main__.FalseResults.test_h_prints_the_usage) ... ok
 test_strict_or_checkjs_in_a_comment_does_not_count (__main__.FalseResults.test_strict_or_checkjs_in_a_comment_does_not_count) ... ok
 test_the_config_of_another_language_does_not_pass_lint_or_formatter (__main__.FalseResults.test_the_config_of_another_language_does_not_pass_lint_or_formatter) ... ok
 test_the_config_of_one_of_the_languages_passes (__main__.FalseResults.test_the_config_of_one_of_the_languages_passes) ... ok
+test_formatter_fix_omits_python_hint_for_a_javascript_repo (__main__.LangFix.test_formatter_fix_omits_python_hint_for_a_javascript_repo) ... ok
+test_formatter_fix_omits_ts_hint_for_a_python_repo (__main__.LangFix.test_formatter_fix_omits_ts_hint_for_a_python_repo) ... ok
+test_lint_fix_omits_go_hint_for_a_python_and_rust_repo (__main__.LangFix.test_lint_fix_omits_go_hint_for_a_python_and_rust_repo) ... ok
 
 ----------------------------------------------------------------------
-Ran 39 tests in 208.479s
+Ran 60 tests in 38.865s
 
 OK
 ```
