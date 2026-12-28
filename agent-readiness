@@ -625,7 +625,16 @@ SECRET_NAME = re.compile(r"(^|/)(\.env(\.(?!example|sample|template|dist|default
                          r"secrets?\.(json|ya?ml|env)|service[-_]account[^/]*\.json|[^/]+\.env)$", re.I)
 EXAMPLE_ENV = re.compile(r"(^|[/._-])(example|sample|template|dist|defaults?)\.env$", re.I)
 PLAIN_ENV = re.compile(r"(^|/)(?!secrets?\.)[^/]+\.env$", re.I)      # versions.env, common.env: settings, or secrets
-SECRET_LINE = re.compile(r"^\s*(export\s+)?\w*(secret|token|passw|api_?key|private)\w*\s*=\s*[\"']?[^\s\"']", re.I | re.M)
+SECRET_LINE = re.compile(
+    r"^[ \t]*(export[ \t]+)?(\w*(secret|token|passw|passphrase|pwd|credential|private|webhook|api_?key)\w*|\w*_(pass|pat|dsn)|(\w*_)?key(_id)?)"
+    r"[ \t]*[=:][ \t]*[\"']?[^\s\"'#]"
+    r"|://[^/\s:@]*:[^/\s@]+@", re.I | re.M)       # the last one: a password inside a URL
+
+
+def readable_whole(r, f):
+    """Can its content be judged? Not when it is deleted on disk only (git still has it), or longer than what is read."""
+    p = os.path.join(r.path, f)
+    return os.path.isfile(p) and os.path.getsize(p) <= MAXREAD
 
 
 def tracked_secrets(r):
@@ -634,12 +643,14 @@ def tracked_secrets(r):
         if (not SECRET_NAME.search(f) or EXAMPLE_ENV.search(f) or FIXTURE.search(f.lower())
                 or f.lower().endswith((".pub", ".example", ".sample"))):
             continue
-        if f.lower().endswith((".pem", ".key")):
+        if f.lower().endswith((".pem", ".key")) and os.path.isfile(os.path.join(r.path, f)):
             # a .pem/.key holding only certificates (no private key block) is public material
             if "PRIVATE KEY" not in r.read(f, 8000):
                 continue
-        if PLAIN_ENV.search(f) and not SECRET_LINE.search(r.read(f, 100_000)):
-            continue
+        if PLAIN_ENV.search(f) and readable_whole(r, f):
+            text = r.read(f).lstrip("\ufeff")
+            if "\0" not in text and not SECRET_LINE.search(text):     # a NUL: UTF-16, which cannot be judged
+                continue
         out.append(f)
     return out
 

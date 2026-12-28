@@ -525,8 +525,34 @@ class FalseResults(unittest.TestCase):
         for name, text in (("versions.env", "NODE_VERSION=20\n"), ("docker/default.env", "TOKEN=x\n"), ("config/common.env", "PORT=80\n")):
             c = self.criterion({**BARE, name: text}, "no_tracked_secrets")
             self.assertTrue(c["pass"], (name, c["evidence"]))
-        for text in ("PORT=80\nDB_PASSWORD=x\n", "export API_KEY='x'\n"):
-            self.assertFalse(self.criterion({**BARE, "config/common.env": text}, "no_tracked_secrets")["pass"], text)
+        for text in ("", "\n" * 5000, "API_TOKEN=\nPORT=80\n", "# DB_PASS=x\n", "KEYBOARD=us\nMONKEY=1\n", "HOMEPAGE=https://example.org/@me\n"):
+            c = self.criterion({**BARE, "config/common.env": text}, "no_tracked_secrets")
+            self.assertTrue(c["pass"], (text[:40], c["evidence"]))
+
+    def test_an_env_file_that_holds_a_secret_is_a_tracked_secret(self):
+        for text in ("PORT=80\nDB_PASSWORD=x\n", "export API_KEY='x'\n", "DATABASE_URL=postgres://app:pw@db.example.com/app\n",
+                     "REDIS_URL=redis://:pw@h:6379\n", "DB_PASS=x\n", "MYSQL_PWD=x\n", "AWS_ACCESS_KEY_ID=x\n", "STRIPE_KEY=x\n",
+                     "ENCRYPTION_KEY=x\n", "SMTP_CREDENTIALS=x\n", "SLACK_WEBHOOK_URL=x\n", "GITHUB_PAT=x\n", "TOKEN: x\n",
+                     "PORT=80\r\nTOKEN=x\r\n", "\ufeffTOKEN=x\n"):
+            self.assertFalse(self.criterion({**BARE, "prod.env": text}, "no_tracked_secrets")["pass"], text)
+
+    def test_an_env_file_that_cannot_be_judged_stays_a_tracked_secret(self):
+        path = make_repo({**BARE, "prod.env": "PORT=80\n"})
+        self.addCleanup(shutil.rmtree, path, True)
+        at = Path(path) / "prod.env"
+
+        def flagged():
+            return not next(c for c in report(path)["criteria"] if c["id"] == "no_tracked_secrets")["pass"]
+        self.assertFalse(flagged())
+        for data in ("TOKEN=x\n".encode("utf-16"), b"PORT=80\n" * 40_000):    # another encoding; more than is read
+            at.write_bytes(data)
+            self.assertTrue(flagged())
+        at.unlink()                                                             # deleted here, still tracked
+        self.assertTrue(flagged())
+
+    def test_a_file_named_secrets_is_a_tracked_secret_whatever_it_holds(self):
+        for name in ("secrets.env", "secret.env", "deploy/secrets.env"):
+            self.assertFalse(self.criterion({**BARE, name: "PORT=1\n"}, "no_tracked_secrets")["pass"], name)
 
     def test_an_example_env_file_is_not_a_tracked_secret(self):
         for name in ("example.env", "sample.env", "prod.example.env", "env-template.env", ".env.example"):
