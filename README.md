@@ -228,16 +228,14 @@ test_top_fixes_drop_tests_substantial_when_tests_exist_fails (__main__.AgentRead
 test_typecheck_without_a_language_reports_na_not_an_error (__main__.AgentReadiness.test_typecheck_without_a_language_reports_na_not_an_error)
 No code language: the criterion is a real n/a with evidence, not an internal error. ... ok
 test_a_comment_in_ci_runs_nothing (__main__.FalseResults.test_a_comment_in_ci_runs_nothing) ... ok
-test_a_file_named_secrets_is_a_tracked_secret_whatever_it_holds (__main__.FalseResults.test_a_file_named_secrets_is_a_tracked_secret_whatever_it_holds) ... ok
 test_a_gitignore_pattern_that_matches_dot_env_covers_it (__main__.FalseResults.test_a_gitignore_pattern_that_matches_dot_env_covers_it) ... ok
 test_a_gitignore_that_leaves_dot_env_tracked_does_not_cover_it (__main__.FalseResults.test_a_gitignore_that_leaves_dot_env_tracked_does_not_cover_it) ... ok
 test_a_hash_inside_quotes_does_not_hide_the_command_after_it (__main__.FalseResults.test_a_hash_inside_quotes_does_not_hide_the_command_after_it) ... ok
-test_a_public_certificate_is_not_a_secret_and_a_long_env_file_is_quick (__main__.FalseResults.test_a_public_certificate_is_not_a_secret_and_a_long_env_file_is_quick) ... ok
+test_a_name_env_is_reported_by_its_name_and_the_report_says_so (__main__.FalseResults.test_a_name_env_is_reported_by_its_name_and_the_report_says_so) ... ok
+test_a_public_certificate_is_not_a_secret_also_when_it_is_deleted_on_disk (__main__.FalseResults.test_a_public_certificate_is_not_a_secret_also_when_it_is_deleted_on_disk) ... ok
 test_a_strict_tsconfig_with_globs_in_it_is_strict (__main__.FalseResults.test_a_strict_tsconfig_with_globs_in_it_is_strict) ... ok
-test_an_env_file_that_cannot_be_judged_stays_a_tracked_secret (__main__.FalseResults.test_an_env_file_that_cannot_be_judged_stays_a_tracked_secret) ... ok
-test_an_env_file_that_holds_only_settings_is_not_a_tracked_secret (__main__.FalseResults.test_an_env_file_that_holds_only_settings_is_not_a_tracked_secret) ... ok
+test_a_sure_secret_is_not_pushed_out_of_the_list (__main__.FalseResults.test_a_sure_secret_is_not_pushed_out_of_the_list) ... ok
 test_an_env_file_with_a_name_before_the_dot_is_a_tracked_secret (__main__.FalseResults.test_an_env_file_with_a_name_before_the_dot_is_a_tracked_secret) ... ok
-test_an_env_file_with_anything_else_is_a_tracked_secret (__main__.FalseResults.test_an_env_file_with_anything_else_is_a_tracked_secret) ... ok
 test_an_example_env_file_is_not_a_tracked_secret (__main__.FalseResults.test_an_example_env_file_is_not_a_tracked_secret) ... ok
 test_h_prints_the_usage (__main__.FalseResults.test_h_prints_the_usage) ... ok
 test_strict_or_checkjs_in_a_comment_does_not_count (__main__.FalseResults.test_strict_or_checkjs_in_a_comment_does_not_count) ... ok
@@ -248,7 +246,7 @@ test_formatter_fix_omits_ts_hint_for_a_python_repo (__main__.LangFix.test_format
 test_lint_fix_omits_go_hint_for_a_python_and_rust_repo (__main__.LangFix.test_lint_fix_omits_go_hint_for_a_python_and_rust_repo) ... ok
 
 ----------------------------------------------------------------------
-Ran 64 tests in 28.820s
+Ran 62 tests in 10.991s
 
 OK
 ```
