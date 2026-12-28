@@ -454,6 +454,51 @@ class AgentReadiness(unittest.TestCase):
         self.assertFalse(sub["pass"])
         self.assertEqual(sub["evidence"], f"AGENTS.md {len(long_no_cmd)}B, no run/test/lint commands")
 
+    def test_a_passing_criterion_has_no_fix(self):
+        rep = report(self.repo(READY))
+        lint = next(c for c in rep["criteria"] if c["id"] == "lint")
+        self.assertTrue(lint["applicable"])
+        self.assertTrue(lint["pass"])
+        self.assertIsNone(lint["fix"])
+
+    def test_top_fixes_drop_tests_substantial_when_tests_exist_fails(self):
+        files = {k: v for k, v in READY.items() if k not in {f"tests/test_{i}.py" for i in range(2, 6)}}
+        rep = report(self.repo(files))
+        by_id = {c["id"]: c for c in rep["criteria"]}
+        self.assertFalse(by_id["tests_exist"]["pass"])
+        self.assertFalse(by_id["tests_substantial"]["pass"])
+        ids = [x["id"] for x in rep["top_fixes"]]
+        self.assertIn("tests_exist", ids)
+        self.assertNotIn("tests_substantial", ids)
+
+
+class LangFix(unittest.TestCase):
+    def repo(self, files):
+        d = make_repo(files)
+        self.addCleanup(shutil.rmtree, d, True)
+        return d
+
+    def fix_for(self, files, criterion):
+        rep = report(self.repo(files))
+        return {c["id"]: c for c in rep["criteria"]}[criterion]["fix"]
+
+    def test_formatter_fix_omits_python_hint_for_a_javascript_repo(self):
+        fix = self.fix_for({"package.json": '{"name": "demo"}\n'}, "formatter")
+        self.assertIn("ts/js:", fix)
+        self.assertNotIn("py:", fix)
+
+    def test_formatter_fix_omits_ts_hint_for_a_python_repo(self):
+        fix = self.fix_for({"pyproject.toml": "[project]\nname = 'demo'\n"}, "formatter")
+        self.assertIn("py:", fix)
+        self.assertNotIn("ts/js:", fix)
+
+    def test_lint_fix_omits_go_hint_for_a_python_and_rust_repo(self):
+        files = {"pyproject.toml": "[project]\nname = 'demo'\n",
+                 "Cargo.toml": "[package]\nname = 'demo'\nversion = '0.1.0'\n"}
+        fix = self.fix_for(files, "lint")
+        self.assertIn("py:", fix)
+        self.assertNotIn("go:", fix)
+
 
 class FalseResults(unittest.TestCase):
     def criterion(self, files, cid):
