@@ -313,6 +313,46 @@ class AgentReadiness(unittest.TestCase):
         self.assertTrue(tc["pass"])
         self.assertEqual(tc["evidence"], "tsconfig")
 
+    def test_markdown_separator_has_a_cell_for_every_column(self):
+        rc, out = run(self.repo(BARE), "--md")
+        self.assertEqual(rc, 0)
+        lines = out.splitlines()
+        header = [cell.strip() for cell in lines[0].strip("|").split("|")]
+        separator = [cell.strip() for cell in lines[1].strip("|").split("|")]
+        self.assertEqual(separator, ["---"] * len(header))
+
+    def test_markdown_shows_langs_or_a_dash_and_the_test_file_count(self):
+        py = self.repo(READY)
+        none = self.repo({"README.md": "# notes\n", "notes.txt": "x\n"})
+        rc, out = run(py, none, "--md")
+        self.assertEqual(rc, 0)
+        lines = out.splitlines()
+        header = [cell.strip() for cell in lines[0].strip("|").split("|")]
+        rows = {}
+        for line in lines[2:]:
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            rows[cells[0]] = cells
+        li, ti = header.index("langs"), header.index("test files")
+        py_cells = rows[Path(py).name]
+        none_cells = rows[Path(none).name]
+        self.assertEqual(py_cells[li], "py")
+        self.assertEqual(py_cells[ti], "6")
+        self.assertEqual(none_cells[li], "-")
+        self.assertEqual(none_cells[ti], "0")
+
+    def test_no_arguments_prints_usage_and_exits_two(self):
+        """A repository is required: with none on the command line, print usage and exit 2."""
+        rc, out = run()
+        self.assertEqual(rc, 2)
+        self.assertIn("Usage:", out)
+
+    def test_help_flag_next_to_a_path_prints_usage_and_scores_nothing(self):
+        """--help takes precedence over a path argument: nothing is scored."""
+        d = self.repo(BARE)
+        _, out = run("--help", d)
+        self.assertIn("Usage:", out)
+        self.assertNotIn(Path(d).name, out)
+
 
 class FalseResults(unittest.TestCase):
     def criterion(self, files, cid):
