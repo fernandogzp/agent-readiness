@@ -92,10 +92,10 @@ $ ./agent-readiness ../agent-readiness ../cc-guard ../ci-fast ../heavy ../proof-
 | repo | level | overall | style | build | testing | docs | devenv | security | tasks | langs | test files |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | heavy | L1 | 46% | n/a | n/a | n/a | 80% | n/a | 40% | 0% | - | 0 |
+| proof-profile | L1 | 33% | 17% | 0% | 50% | 80% | 0% | 40% | 0% | py | 4 |
 | agent-readiness | L1 | 27% | 17% | 0% | 17% | 80% | 0% | 40% | 0% | py | 1 |
 | cc-guard | L1 | 27% | 0% | 0% | 33% | 60% | 33% | 20% | 33% | py | 1 |
 | ci-fast | L1 | 27% | 17% | 0% | 17% | 80% | 0% | 40% | 0% | py | 1 |
-| proof-profile | L1 | 27% | 17% | 0% | 17% | 80% | 0% | 40% | 0% | py | 0 |
 ```
 
 These are low scores, and I publish the table as it came out. The first version of this table had them between
@@ -109,12 +109,12 @@ a file with no extension: a `python3` shebang makes the file Python. Both are no
 That is a lower score and a truer one. `heavy` is a bash script, and the scorer has no shell language, so it
 still shows 46 % with its tests and CI not counted: that blind spot is still there.
 
-All five stay at level 1, and the reason is now different. The level needs the testing pillar to reach 40 %,
-and it is 17 % for three of them and 33 % for cc-guard. Each has one test file (proof-profile has none that
-the script recognises: its checks are in `check.py`), and the script asks for three. In `agent-readiness`,
-`ci-fast` and `proof-profile`, the CI runs `python3 <file>` and the script does not recognise that as a test
-command or as CI running tests. Both are blind spots of this tool, shown here on my own repositories: it knows
-a pytest-style layout better than a plain `python3 test_x.py`.
+All five stay at level 1. Level 2 needs 40 % overall and 40 % in the testing pillar. `proof-profile` has the
+testing (50 %, with four test files) but not the overall score. `agent-readiness` and `ci-fast` have 17 % in testing
+and cc-guard has 33 %: each has one test file, and the script asks for three. In `agent-readiness` and `ci-fast` the CI
+runs `python3 <file>`, and the script does not recognise that as a test command or as CI running tests. That is a blind
+spot of this tool, shown here on my own repositories: it knows a pytest-style layout better than a plain
+`python3 test_x.py`.
 
 ## How it scores
 
