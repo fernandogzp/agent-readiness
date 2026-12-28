@@ -623,7 +623,9 @@ def c_gitignore(r):
 SECRET_NAME = re.compile(r"(^|/)(\.env(\.(?!example|sample|template|dist|defaults)[^/]*)?|"
                          r"[^/]*\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|ed25519|ecdsa|dsa)|credentials\.json|"
                          r"secrets?\.(json|ya?ml|env)|service[-_]account[^/]*\.json|[^/]+\.env)$", re.I)
-EXAMPLE_ENV = re.compile(r"(^|[/._-])(example|sample|template|dist|defaults)\.env$", re.I)
+EXAMPLE_ENV = re.compile(r"(^|[/._-])(example|sample|template|dist|defaults?)\.env$", re.I)
+PLAIN_ENV = re.compile(r"(^|/)(?!secrets?\.)[^/]+\.env$", re.I)      # versions.env, common.env: settings, or secrets
+SECRET_LINE = re.compile(r"^\s*(export\s+)?\w*(secret|token|passw|api_?key|private)\w*\s*=\s*[\"']?[^\s\"']", re.I | re.M)
 
 
 def tracked_secrets(r):
@@ -636,6 +638,8 @@ def tracked_secrets(r):
             # a .pem/.key holding only certificates (no private key block) is public material
             if "PRIVATE KEY" not in r.read(f, 8000):
                 continue
+        if PLAIN_ENV.search(f) and not SECRET_LINE.search(r.read(f, 100_000)):
+            continue
         out.append(f)
     return out
 

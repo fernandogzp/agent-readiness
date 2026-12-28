@@ -521,6 +521,13 @@ class FalseResults(unittest.TestCase):
             c = self.criterion({**BARE, name: "TOKEN=x\n"}, "no_tracked_secrets")
             self.assertFalse(c["pass"], name)
 
+    def test_an_env_file_that_holds_only_settings_is_not_a_tracked_secret(self):
+        for name, text in (("versions.env", "NODE_VERSION=20\n"), ("docker/default.env", "TOKEN=x\n"), ("config/common.env", "PORT=80\n")):
+            c = self.criterion({**BARE, name: text}, "no_tracked_secrets")
+            self.assertTrue(c["pass"], (name, c["evidence"]))
+        for text in ("PORT=80\nDB_PASSWORD=x\n", "export API_KEY='x'\n"):
+            self.assertFalse(self.criterion({**BARE, "config/common.env": text}, "no_tracked_secrets")["pass"], text)
+
     def test_an_example_env_file_is_not_a_tracked_secret(self):
         for name in ("example.env", "sample.env", "prod.example.env", "env-template.env", ".env.example"):
             c = self.criterion({**BARE, name: "TOKEN=\n"}, "no_tracked_secrets")
