@@ -134,7 +134,7 @@ class Repo:
                 if os.path.islink(full):
                     continue
                 with open(full, "rb") as fh:
-                    first = fh.read(256).split(b"\n", 1)[0].decode("utf-8", "replace")
+                    first = fh.read(256).split(b"\n", 1)[0].decode("utf-8-sig", "replace")  # a byte order mark is no text
             except OSError:
                 continue
             if not first.startswith("#!"):
@@ -185,7 +185,7 @@ class Repo:
         for n in (".gitlab-ci.yml", "jenkinsfile", "azure-pipelines.yml",
                   "bitbucket-pipelines.yml", ".drone.yml", ".travis.yml"):
             out += [f for f in self.base.get(n, []) if f.count("/") == 0]
-        out += [f for f in self.files if f.startswith(".circleci/") and f.endswith(("yml", "yaml"))]
+        out += [f for f in self.files if re.match(r"\.circleci/[^/]+\.ya?ml$", f)]
         return out
 
     def _ci_text(self):
@@ -546,9 +546,10 @@ def c_agent_sub(r):
     best = max(d, key=lambda f: len(r.read(f)))
     t = r.read(best)
     cmd = re.search(r"\b(test|pytest|vitest|jest|lint|ruff|eslint|build|npm|pnpm|make|cargo|go test|tsc|mypy)\b", t, re.I)
-    if len(t) >= 500 and cmd:
-        return ok(f"{best} {len(t)}B with commands")
-    return no(f"{best} {len(t)}B, " + ("no run/test/lint commands" if not cmd else "too short (< 500B)"))
+    size = len(t.encode())
+    if size >= 500 and cmd:
+        return ok(f"{best} {size}B with commands")
+    return no(f"{best} {size}B, " + ("no run/test/lint commands" if not cmd else "too short (< 500B)"))
 
 
 def c_arch(r):
@@ -615,7 +616,9 @@ def c_gitignore(r):
     if not txt.strip():
         return no("no .gitignore")
     env = any(ignores(r.read(f), ".env") for f in r.named(".gitignore"))
-    key = re.search(r"^\*?\*?/?\*\.(pem|key|p12|pfx)\s*$|^/?secrets?/?\s*$|^id_rsa", txt, re.M)
+    # a private key by one of its usual names, or a folder for secrets; id_rsa.pub is public
+    key = (any(ignores(r.read(f), n) for f in r.named(".gitignore") for n in ("server.pem", "server.key", "server.p12", "server.pfx", "id_rsa", "id_ed25519"))
+           or re.search(r"^(\*\*)?/?secrets?/?\s*$", txt, re.M))
     miss = [n for n, v in ((".env", env), ("*.pem/*.key/secrets", key)) if not v]
     return ok(".env + keys ignored") if not miss else no("not ignored: " + ", ".join(miss))
 
@@ -789,7 +792,8 @@ def score(path):
         try:
             app, passed, ev = fn(r)
         except Exception as e:  # keep the scan going
-            app, passed, ev = False, False, f"error: {type(e).__name__}"
+            # not "does not apply": that would take the criterion out of the count and raise the score
+            app, passed, ev = True, False, f"could not be checked ({type(e).__name__}: {str(e)[:80]})"
         results.append({"id": cid, "pillar": pillar, "label": label, "applicable": app,
                         "pass": bool(passed and app), "evidence": ev,
                         "fix": None if (passed or not app) else (fix(r, ev) if fix.__code__.co_argcount > 1 else fix(r))})

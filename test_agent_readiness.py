@@ -37,6 +37,12 @@ def report(path):
     return json.loads(out)[0]
 
 
+def report_of(case, files):
+    d = make_repo(files)
+    case.addCleanup(shutil.rmtree, d, True)
+    return report(d)
+
+
 BARE = {"main.py": "print('hi')\n"}
 
 READY = {
@@ -540,6 +546,36 @@ class FalseResults(unittest.TestCase):
         for _ in range(2):
             self.assertTrue(next(c for c in report(path)["criteria"] if c["id"] == "no_tracked_secrets")["pass"])
             (Path(path) / "ca.pem").unlink(missing_ok=True)
+
+    def test_a_public_key_in_gitignore_covers_no_secret(self):
+        for line, covers in (("id_rsa.pub", False), ("id_rsa", True), ("id_rsa*", True), ("id_*", True), ("id_ed25519", True), ("*.pem", True), ("**/*.key", True), ("*.p12", True),
+                             ("secrets/", True), ("/secret", True), ("*.pub", False), ("*.pem\n!*.pem", False), ("# *.pem", False)):
+            c = self.criterion({**BARE, ".gitignore": f".env\n{line}\n"}, "gitignore_secrets")
+            self.assertEqual(c["pass"], covers, (line, c["evidence"]))
+
+    def test_only_a_yaml_file_is_a_circleci_config(self):
+        for name, there in ((".circleci/config.yml", True), (".circleci/other-yaml", False), (".circleci/notes/x.yml", False)):
+            c = self.criterion({**BARE, "pyproject.toml": "[project]\nname = 'x'\n", name: "x: 1\n"}, "ci_exists")
+            self.assertEqual(c["pass"], there, name)
+
+    def test_a_byte_order_mark_does_not_hide_the_language_of_a_script(self):
+        d = make_repo({"tool": "\ufeff#!/usr/bin/env python3\nprint(1)\n"})
+        self.addCleanup(shutil.rmtree, d, True)
+        self.assertEqual(report(d)["langs"], ["py"])
+
+    def test_what_could_not_be_checked_counts_and_says_so(self):
+        good = {"name": "x", "scripts": {"test": "jest"}, "engines": {"node": "20"}}
+        base = report_of(self, {"index.js": "1\n", "package.json": json.dumps(good)})
+        for odd in ({**good, "scripts": ["jest"]}, {**good, "engines": "20"}, {**good, "scripts": 5, "engines": ["20"]}):
+            got = report_of(self, {"index.js": "1\n", "package.json": json.dumps(odd)})
+            self.assertEqual(got["applicable"], base["applicable"], odd)
+            self.assertLessEqual(got["overall"], base["overall"], odd)
+
+    def test_the_size_of_an_agent_doc_is_in_bytes(self):
+        text = "run `make test`: " + "\u6d4b" * 170                       # 187 letters, 527 bytes
+        c = self.criterion({**BARE, "AGENTS.md": text}, "agent_doc_substance")
+        self.assertTrue(c["pass"], c["evidence"])
+        self.assertIn("527B", c["evidence"])
 
     def test_an_example_env_file_is_not_a_tracked_secret(self):
         for name in ("example.env", "sample.env", "prod.example.env", "env-template.env", ".env.example", "docker/default.env", "versions.defaults.env"):
