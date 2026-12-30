@@ -227,26 +227,34 @@ Good docs and style, but no tests, no test command and no CI: the overall score 
 test_top_fixes_drop_tests_substantial_when_tests_exist_fails (__main__.AgentReadiness.test_top_fixes_drop_tests_substantial_when_tests_exist_fails) ... ok
 test_typecheck_without_a_language_reports_na_not_an_error (__main__.AgentReadiness.test_typecheck_without_a_language_reports_na_not_an_error)
 No code language: the criterion is a real n/a with evidence, not an internal error. ... ok
+test_a_byte_order_mark_does_not_hide_the_language_of_a_script (__main__.FalseResults.test_a_byte_order_mark_does_not_hide_the_language_of_a_script) ... ok
+test_a_circleci_config_that_goes_on_in_a_folder_below (__main__.FalseResults.test_a_circleci_config_that_goes_on_in_a_folder_below) ... ok
 test_a_comment_in_ci_runs_nothing (__main__.FalseResults.test_a_comment_in_ci_runs_nothing) ... ok
+test_a_folder_that_ignores_all_its_files_says_nothing_about_keys (__main__.FalseResults.test_a_folder_that_ignores_all_its_files_says_nothing_about_keys) ... ok
 test_a_gitignore_pattern_that_matches_dot_env_covers_it (__main__.FalseResults.test_a_gitignore_pattern_that_matches_dot_env_covers_it) ... ok
 test_a_gitignore_that_leaves_dot_env_tracked_does_not_cover_it (__main__.FalseResults.test_a_gitignore_that_leaves_dot_env_tracked_does_not_cover_it) ... ok
 test_a_hash_inside_quotes_does_not_hide_the_command_after_it (__main__.FalseResults.test_a_hash_inside_quotes_does_not_hide_the_command_after_it) ... ok
 test_a_name_env_is_reported_by_its_name_and_the_report_says_so (__main__.FalseResults.test_a_name_env_is_reported_by_its_name_and_the_report_says_so) ... ok
 test_a_public_certificate_is_not_a_secret_also_when_it_is_deleted_on_disk (__main__.FalseResults.test_a_public_certificate_is_not_a_secret_also_when_it_is_deleted_on_disk) ... ok
+test_a_public_key_in_gitignore_covers_no_secret (__main__.FalseResults.test_a_public_key_in_gitignore_covers_no_secret) ... ok
 test_a_strict_tsconfig_with_globs_in_it_is_strict (__main__.FalseResults.test_a_strict_tsconfig_with_globs_in_it_is_strict) ... ok
 test_a_sure_secret_is_not_pushed_out_of_the_list (__main__.FalseResults.test_a_sure_secret_is_not_pushed_out_of_the_list) ... ok
 test_an_env_file_with_a_name_before_the_dot_is_a_tracked_secret (__main__.FalseResults.test_an_env_file_with_a_name_before_the_dot_is_a_tracked_secret) ... ok
 test_an_example_env_file_is_not_a_tracked_secret (__main__.FalseResults.test_an_example_env_file_is_not_a_tracked_secret) ... ok
+test_an_odd_package_json_elsewhere_does_not_hide_what_is_declared (__main__.FalseResults.test_an_odd_package_json_elsewhere_does_not_hide_what_is_declared) ... ok
 test_h_prints_the_usage (__main__.FalseResults.test_h_prints_the_usage) ... ok
+test_only_a_yaml_file_is_a_circleci_config (__main__.FalseResults.test_only_a_yaml_file_is_a_circleci_config) ... ok
 test_strict_or_checkjs_in_a_comment_does_not_count (__main__.FalseResults.test_strict_or_checkjs_in_a_comment_does_not_count) ... ok
 test_the_config_of_another_language_does_not_pass_lint_or_formatter (__main__.FalseResults.test_the_config_of_another_language_does_not_pass_lint_or_formatter) ... ok
 test_the_config_of_one_of_the_languages_passes (__main__.FalseResults.test_the_config_of_one_of_the_languages_passes) ... ok
+test_the_size_of_an_agent_doc_is_in_bytes (__main__.FalseResults.test_the_size_of_an_agent_doc_is_in_bytes) ... ok
+test_what_could_not_be_checked_counts_and_says_so (__main__.FalseResults.test_what_could_not_be_checked_counts_and_says_so) ... ok
 test_formatter_fix_omits_python_hint_for_a_javascript_repo (__main__.LangFix.test_formatter_fix_omits_python_hint_for_a_javascript_repo) ... ok
 test_formatter_fix_omits_ts_hint_for_a_python_repo (__main__.LangFix.test_formatter_fix_omits_ts_hint_for_a_python_repo) ... ok
 test_lint_fix_omits_go_hint_for_a_python_and_rust_repo (__main__.LangFix.test_lint_fix_omits_go_hint_for_a_python_and_rust_repo) ... ok
 
 ----------------------------------------------------------------------
-Ran 62 tests in 10.991s
+Ran 70 tests in 11.377s
 
 OK
 ```
