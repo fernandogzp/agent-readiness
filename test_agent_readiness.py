@@ -553,6 +553,24 @@ class FalseResults(unittest.TestCase):
             c = self.criterion({**BARE, ".gitignore": f".env\n{line}\n"}, "gitignore_secrets")
             self.assertEqual(c["pass"], covers, (line, c["evidence"]))
 
+    def test_a_folder_that_ignores_all_its_files_says_nothing_about_keys(self):
+        keep = {"storage/logs/.gitignore": "*\n!.gitignore\n", "logs/.gitignore": "/*\n"}
+        self.assertFalse(self.criterion({**BARE, ".gitignore": ".env\n", **keep}, "gitignore_secrets")["pass"])
+        self.assertTrue(self.criterion({**BARE, ".gitignore": ".env\n", **keep, "certs/.gitignore": "*.key\n"}, "gitignore_secrets")["pass"])
+        for line in ("id_rsa_deploy", "id_rsa_*", "id_rsa.*", "/id_ed25519"):
+            self.assertTrue(self.criterion({**BARE, ".gitignore": f".env\n{line}\n"}, "gitignore_secrets")["pass"], line)
+
+    def test_a_circleci_config_that_goes_on_in_a_folder_below(self):
+        files = {**BARE, "pyproject.toml": "[project]\nname = 'x'\n", ".circleci/config.yml": "setup: true\n", ".circleci/workflows/main.yml": "run: pytest && ruff check .\n"}
+        for cid in ("ci_runs_tests", "ci_style"):
+            self.assertTrue(self.criterion(files, cid)["pass"], cid)
+
+    def test_an_odd_package_json_elsewhere_does_not_hide_what_is_declared(self):
+        files = {**BARE, "pyproject.toml": "[project]\nname = 'x'\nrequires-python = '>=3.11'\n", "pytest.ini": "[pytest]\n", "docs/package.json": '{"engines": "node >= 18", "scripts": ["x"]}'}
+        for cid in ("runtime_pin", "test_command"):
+            c = self.criterion(files, cid)
+            self.assertTrue(c["pass"], (cid, c["evidence"]))
+
     def test_only_a_yaml_file_is_a_circleci_config(self):
         for name, there in ((".circleci/config.yml", True), (".circleci/other-yaml", False), (".circleci/notes/x.yml", False)):
             c = self.criterion({**BARE, "pyproject.toml": "[project]\nname = 'x'\n", name: "x: 1\n"}, "ci_exists")

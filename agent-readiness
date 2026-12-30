@@ -109,7 +109,8 @@ class Repo:
             try:
                 d = json.loads(self.read(f))
                 if isinstance(d, dict):
-                    out.append((f, d))
+                    # a field of another shape (`"engines": ["node >= 0.8"]`) declares nothing that can be read
+                    out.append((f, {k: v for k, v in d.items() if k not in ("scripts", "engines") or isinstance(v, dict)}))
             except ValueError:
                 pass
         return out
@@ -185,7 +186,8 @@ class Repo:
         for n in (".gitlab-ci.yml", "jenkinsfile", "azure-pipelines.yml",
                   "bitbucket-pipelines.yml", ".drone.yml", ".travis.yml"):
             out += [f for f in self.base.get(n, []) if f.count("/") == 0]
-        out += [f for f in self.files if re.match(r"\.circleci/[^/]+\.ya?ml$", f)]
+        if any(re.match(r"\.circleci/config\.ya?ml$", f) for f in self.files):  # it can go on in files below it
+            out += [f for f in self.files if re.match(r"\.circleci/.+\.ya?ml$", f)]
         return out
 
     def _ci_text(self):
@@ -503,7 +505,7 @@ def c_readme_exists(r):
     f = readme(r)
     if not f:
         return no("no root README")
-    n = len(r.read(f))
+    n = len(r.read(f).encode())
     return ok(f"{f} {n}B") if n >= 200 else no(f"{f} only {n}B")
 
 
@@ -617,7 +619,10 @@ def c_gitignore(r):
         return no("no .gitignore")
     env = any(ignores(r.read(f), ".env") for f in r.named(".gitignore"))
     # a private key by one of its usual names, or a folder for secrets; id_rsa.pub is public
-    key = (any(ignores(r.read(f), n) for f in r.named(".gitignore") for n in ("server.pem", "server.key", "server.p12", "server.pfx", "id_rsa", "id_ed25519"))
+    # "*" in a folder's own .gitignore keeps that folder empty, it says nothing about keys
+    own = [r.read(f) if "/" not in f else re.sub(r"(?m)^/?\*+[ \t\r]*$", "", r.read(f)) for f in r.named(".gitignore")]
+    key = (any(ignores(t, n) for t in own for n in ("server.pem", "server.key", "server.p12", "server.pfx", "id_rsa", "id_ed25519"))
+           or re.search(r"^/?id_(rsa|ed25519|ecdsa|dsa)(?!\S*\.pub\s*$)", txt, re.M)
            or re.search(r"^(\*\*)?/?secrets?/?\s*$", txt, re.M))
     miss = [n for n, v in ((".env", env), ("*.pem/*.key/secrets", key)) if not v]
     return ok(".env + keys ignored") if not miss else no("not ignored: " + ", ".join(miss))
